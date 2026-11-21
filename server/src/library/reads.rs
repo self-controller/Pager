@@ -6,7 +6,7 @@ use super::folders::{is_readable, list_readable};
 use super::library::{expand_path, path_str};
 use crate::app::App;
 use crate::clock::file_stamp;
-use crate::config::{limits, welcome_file};
+use crate::config::{limits, WELCOME_MD};
 use crate::core::Core;
 use crate::errors::{invalid, not_found, AppError};
 use crate::ids::sha256_hex;
@@ -131,10 +131,8 @@ impl Core {
         let root = self.real_root()?;
         let entries: Vec<_> = std::fs::read_dir(&root)?.filter_map(|e| e.ok()).filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
         if entries.is_empty() {
-            if let Some(w) = welcome_file() {
-                if let Err(e) = std::fs::copy(&w, root.join("Welcome to Pager.md")) {
-                    eprintln!("Could not copy the welcome document: {e}");
-                }
+            if let Err(e) = std::fs::write(root.join("Welcome to Pager.md"), WELCOME_MD) {
+                eprintln!("Could not write the welcome document: {e}");
             }
         }
         self.exec("INSERT OR REPLACE INTO settings (scope, value, updated_at) VALUES ('internal:welcomed', 'true', ?1)", params![self.now()])?;

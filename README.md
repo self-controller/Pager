@@ -20,6 +20,10 @@ The backend needs a stable Rust toolchain (https://rustup.rs). `dev:server` keep
 Preview mode, with no backend (`npm run dev`), serves four public-domain texts laid out as a pretend
 folder; anything you drop or create is kept in the browser.
 
+**Mac app:** `macos/build.sh` builds `macos/build/Pager.app`, which carries the backend and the web
+build and needs no terminal to run (`macos/build.sh debug` builds a separate `Pager Debug.app` with its
+own library, data and port). See [macos/README.md](macos/README.md).
+
 Other scripts: `npm test`, `npm run typecheck`, `npm run build`, `npm run format`; `cargo test` in
 `server/` runs the backend's tests.
 
@@ -72,6 +76,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run build`, `npm run format
 | Live reload from the backend's stream | `useLiveUpdates` / `applyServerEvent` in `src/api/hooks.ts`, `followStream` in `src/api/http.ts` |
 | API contract, HTTP client, mock adapter, React Query hooks | `src/api/`, [CONTRACT.md](CONTRACT.md) |
 | Phones: Settings → Phone (remote access, your own relay, pairing dialog with QR code, paired phones), the `/pair` page, the Home Screen manifest and icons; the iPhone app | `src/components/settings/`, `src/pages/PairPage.tsx`, `public/`, `ios/`, `relay/`, [docs/iphone.md](docs/iphone.md) |
+| Mac app: a window around the UI, the backend bundled inside | `macos/`, [macos/README.md](macos/README.md) |
 | Smart-tools seam | `src/tools/` |
 
 ## Data modes

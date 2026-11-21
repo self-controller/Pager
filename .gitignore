@@ -14,3 +14,7 @@ swiftly-x86_64.tar.gz
 # context-live output (prompts/book-context.md)
 /context-*.json
 /server/context-*.json
+
+# Mac app (macos/build.sh)
+macos/build/
+macos/.build/

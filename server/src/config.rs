@@ -33,11 +33,9 @@ pub fn default_reads_dir() -> PathBuf {
     repo_dir().join("reads")
 }
 
-/// The repository's samples/welcome.md, copied into an empty reads folder on first run.
-pub fn welcome_file() -> Option<PathBuf> {
-    let p = repo_dir().join("samples").join("welcome.md");
-    p.exists().then_some(p)
-}
+/// samples/welcome.md, copied into an empty reads folder on first run. Built into the binary, so a
+/// server bundled in the Mac app (or copied anywhere else) has it without the repository.
+pub const WELCOME_MD: &str = include_str!("../../samples/welcome.md");
 
 /// The UI's production build, served on the API's origin when present (build it with VITE_USE_HTTP=1).
 pub fn web_dir() -> Option<PathBuf> {

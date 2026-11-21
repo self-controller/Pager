@@ -12,6 +12,8 @@
     "dev:api": "VITE_API_URL=http://localhost:3006 vite",
     "dev:server": "PAGER_DATA_DIR=server/.data-dev cargo run --quiet --manifest-path server/Cargo.toml --bin pager-server",
     "build": "npm run typecheck && vite build",
+    "build:mac": "macos/build.sh release",
+    "build:mac:debug": "macos/build.sh debug",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
