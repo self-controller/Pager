@@ -8,7 +8,7 @@ function page() {
   let frames: (() => void)[] = [];
   const p = {
     max: 10_000,
-    navigate: vi.fn<(to: string, options?: { state?: unknown; viewTransition?: boolean }) => void>(),
+    navigate: vi.fn<(to: string, options?: { state?: unknown }) => void>(),
     scrollTo: vi.fn((top: number, _smooth: boolean) => {
       scroll = Math.min(top, p.max);
     }),
@@ -108,13 +108,13 @@ describe("tab memory", () => {
     expect(p.scroll).toBe(640);
   });
 
-  it("crossfades every tab switch, the Book tab's included", () => {
+  it("cuts every tab switch, the Book tab's included: no view transition", () => {
     p.memory.locate(at("/"));
     p.memory.select("highlights");
-    expect(p.navigate).toHaveBeenLastCalledWith("/highlights", { state: { tabSwitch: true }, viewTransition: true });
+    expect(p.navigate).toHaveBeenLastCalledWith("/highlights", { state: { tabSwitch: true } });
     follow();
     p.memory.select("book");
-    expect(p.navigate).toHaveBeenLastCalledWith("/read/doc", { state: { tabSwitch: true }, viewTransition: true });
+    expect(p.navigate).toHaveBeenLastCalledWith("/read/doc", { state: { tabSwitch: true } });
   });
 
   it("restores the scroll before paint, and again after if the page was still short", () => {
@@ -178,7 +178,7 @@ describe("tab memory", () => {
     p.memory.locate(at("/nowhere"));
     p.scroll = 0;
     p.memory.select("library");
-    expect(p.navigate).toHaveBeenLastCalledWith("/", { viewTransition: true });
+    expect(p.navigate).toHaveBeenLastCalledWith("/");
     expect(follow().tab).toBe("library");
 
     p.scroll = 2000;

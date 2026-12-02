@@ -1,5 +1,5 @@
 //! The HTTP apps: one shared API router, mounted behind the local listener's Host guard (3006) and
-//! behind the remote listener's device gate (3007).
+//! behind the remote app's device gate (phones over iroh).
 
 pub mod errors;
 pub mod remote;
@@ -24,7 +24,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Set by the remote listener: the paired device this request comes from. Never set on 3006.
+/// Set by the remote app: the paired device this request comes from. Never set on 3006.
 #[derive(Clone, Debug)]
 pub struct DeviceCtx(pub DeviceView);
 
@@ -69,7 +69,7 @@ pub fn axum_path(p: &str) -> String {
 }
 
 /// The shared API: system, library, files and sync routes, plus annotations, settings, the stream,
-/// export, history. The remote listener puts its own gate in front of it.
+/// export, history. The remote app puts its own gate in front of it.
 pub fn api(app: &Arc<App>, remote: bool) -> Api {
     let mut api = Api::new();
     api = routes::system::mount(api, remote);

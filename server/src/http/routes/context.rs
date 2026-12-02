@@ -1,5 +1,5 @@
 //! Context briefings (/api/tools/context/*): status, the stored briefing, starting a run, a run's
-//! progress. See prompts/book-context.md and API.md, "Context".
+//! progress. See pager-notes/prompts/book-context.md and API.md, "Context".
 
 use crate::app::App;
 use crate::briefing::focus::{parse_focus, Focus, FOCUS_REFUSED};

@@ -7,9 +7,8 @@ use crate::briefing::secrets::ApiKey;
 use crate::briefing::transport::{NoTransport, Transport};
 use crate::briefing::BriefingService;
 use crate::clock::Clock;
-use crate::config::{DEFAULT_PORT, DEFAULT_REMOTE_PORT};
+use crate::config::DEFAULT_PORT;
 use crate::core::{Core, CoreOptions, Notice, Notices};
-use crate::devices::tailnet::OriginLookup;
 use crate::errors::AppError;
 use crate::journal::Bus;
 use crate::library::folders::{add_folder, scan_folder};
@@ -27,23 +26,23 @@ pub struct AppOptions {
     pub reads_dir: Option<PathBuf>,
     pub clock: Clock,
     pub port: u16,
-    pub remote_port: u16,
     pub db_file: Option<PathBuf>,
     pub mirror_delay_ms: u64,
     pub web: Option<PathBuf>,
     pub welcome: bool,
-    pub suggest_origin: Option<OriginLookup>,
     /// Outbound HTTP for Context (the model, catalogues, cited pages). None refuses every request.
     pub briefing_transport: Option<Arc<dyn Transport>>,
     /// The Anthropic API key, when one is set on this computer.
     pub anthropic_key: Option<ApiKey>,
     /// Context's caps; None for the defaults in `briefing`.
     pub briefing_limits: Option<Limits>,
+    /// Whether `POST /files/reveal` opens the system file manager. Off by default so tests never do.
+    pub reveal: bool,
 }
 
 impl AppOptions {
     pub fn new(data_dir: PathBuf) -> AppOptions {
-        AppOptions { data_dir, reads_dir: None, clock: Clock::System, port: DEFAULT_PORT, remote_port: DEFAULT_REMOTE_PORT, db_file: None, mirror_delay_ms: 2000, web: None, welcome: false, suggest_origin: None, briefing_transport: None, anthropic_key: None, briefing_limits: None }
+        AppOptions { data_dir, reads_dir: None, clock: Clock::System, port: DEFAULT_PORT, db_file: None, mirror_delay_ms: 2000, web: None, welcome: false, briefing_transport: None, anthropic_key: None, briefing_limits: None, reveal: false }
     }
 }
 
@@ -66,10 +65,10 @@ pub struct App {
     pub data_dir: PathBuf,
     pub reads_dir: PathBuf,
     pub port: u16,
-    pub remote_port: u16,
     pub web_dir: Option<PathBuf>,
     pub welcome: bool,
-    pub suggest_origin: OriginLookup,
+    /// See `AppOptions::reveal`.
+    pub reveal: bool,
     pub started_at: String,
     ensure: Mutex<EnsureState>,
     ensure_cv: Condvar,
@@ -102,10 +101,9 @@ impl App {
             data_dir: o.data_dir,
             reads_dir,
             port: o.port,
-            remote_port: o.remote_port,
             web_dir: o.web,
             welcome: o.welcome,
-            suggest_origin: o.suggest_origin.unwrap_or_else(|| Arc::new(|| None)),
+            reveal: o.reveal,
             started_at,
             ensure: Mutex::new(EnsureState::Pending),
             ensure_cv: Condvar::new(),

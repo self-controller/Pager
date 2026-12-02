@@ -223,6 +223,19 @@
   }
 }
 
+/* In the Mac app the window has no title bar (macos/Sources/PagerMac/PagerMacApp.swift): the page
+   runs to the top edge and the traffic lights float over its top-left corner, a 28px strip about
+   72px wide. The side nav sits under them from 768px; narrower, the top bars start this much further
+   in (--titlebar-lead) so their first control clears them. */
+:root {
+  --titlebar-lead: 0px;
+}
+@media (max-width: 767px) {
+  :root[data-shell="mac"] {
+    --titlebar-lead: 72px;
+  }
+}
+
 /* In the iPhone app the tab bar is the system's (ios/Sources/Pager/TabsController.swift) at every
    width, an iPhone in landscape included: no side nav, and the page keeps the bar's space, which the
    app measures (--native-tab-bar, set by setNativeTabBar in src/lib/native.ts). */
@@ -230,8 +243,6 @@
   --size-left-nav: 0px;
   --size-bottom-nav: var(--native-tab-bar, 56px);
   --size-bottom-nav-effective: var(--size-bottom-nav);
-  /* The tabs' crossfade (globals.css): 100 ms, as in a browser. Kept here so the app can differ. */
-  --tab-fade-duration: 100ms;
 }
 
 @media (prefers-reduced-motion: reduce) {

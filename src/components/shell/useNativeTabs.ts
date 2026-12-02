@@ -20,8 +20,7 @@ function barHidden(): boolean {
  * a sheet), answers its taps with tab memory (tabMemory.ts), and keeps the bar's space. Leaving the
  * shell (the pairing page) hides the bar. Does nothing in a browser.
  *
- * Tab switches in the app crossfade like the browser's: tab memory asks for a view transition, and
- * it lasts the same 100 ms (`--tab-fade-duration`, which tokens.css sets for the app).
+ * Tab switches are a cut, in the app as in a browser (globals.css, "View transitions").
  */
 export function useNativeTabs(): void {
   const location = useLocation();

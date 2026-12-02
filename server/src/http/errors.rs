@@ -31,7 +31,7 @@ pub async fn json_413(res: Response) -> Response {
     res
 }
 
-/// Rewrite an error response's message (the remote listener strips paths on the computer).
+/// Rewrite an error response's message (the remote app strips paths on the computer).
 pub async fn redact_response(res: Response, redact: fn(&str) -> String) -> Response {
     if !res.status().is_client_error() && !res.status().is_server_error() {
         return res;

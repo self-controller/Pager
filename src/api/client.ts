@@ -66,6 +66,8 @@ export interface PagerApi {
   importPath(dir: string, path: string): Promise<IngestJob>;
   /** Upload a file picked or dropped in the browser into `dir` ("" is the root). */
   uploadFile(file: File, dir?: string): Promise<IngestJob>;
+  /** Open the file manager on the computer at a file (selected) or folder ("" is the root). */
+  revealPath(path: string): Promise<void>;
   getJob(id: string): Promise<IngestJob>;
 
   /** Search every file: title, author and file-name matches plus passages, grouped per document. */

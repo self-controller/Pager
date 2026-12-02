@@ -161,19 +161,24 @@ and the page behind holds still; under a tray the bar hides but the page stays l
 motion nothing slides: the sheet and its scrim fade in over 200 ms and out over 200 ms (a drag still
 follows the finger, and the sheet fades where it was let go).
 
-**Switching tabs** crossfades the whole screen in 100 ms, in a browser and in the iPhone app
-(`--tab-fade-duration`), a cut where the web view has no View Transitions API. A change of content
-is quick; a change of place takes longer:
+**Switching tabs** is a cut, in a browser and in the iPhone app, as the system's own tab bars
+are: the new tab is live in the next frame, already at its remembered scroll. It used to crossfade
+the whole screen for 100 ms, and everything the two tabs share flickered: an `animation` of our own
+on `::view-transition-old/new` replaced the browser's `plus-lighter` blend, so a pixel the same in
+both pictures drew at 75 % halfway through. The rules since (globals.css, "View transitions"; held
+by `test/view-transitions.test.ts`): only a transition marked with `data-vt` moves, and every other
+one is a cut; a view transition of the root is for a change of place, never a change of content;
+and any rule that animates the old or new picture says how it blends. A change of place slides:
 
 **Opening a book, and going back.** A book opened from a list (the library's rows and cards, its
 menu's Open, Recent, search results, a new file, an added book's Open, a row of Highlights) slides in
 from the right over the list, `translateX(100%)` to 0, while the list moves from 0 to
 `translateX(-15%)`, undimmed: 260 ms, `ease`. The reader's Back button is the reverse, the book on
 top: it slides out to `translateX(100%)` as the list comes back from `-15%`, 250 ms on
-`cubic-bezier(.33,1,.68,1)`. Both are the same view transition of the root as a tab switch;
+`cubic-bezier(.33,1,.68,1)`. Both are view transitions of the root;
 `data-vt="push"` or `"pop"` on `<html>` (`src/lib/pageTransition.ts`) names it while it runs. Back
 slides when the way in had a transition, and cuts otherwise; so does everything where the web view
-has no View Transitions API. The tab bar's Book tab is a tab switch and crossfades. From 768px in a
+has no View Transitions API. The tab bar's Book tab is a tab switch and cuts. From 768px in a
 browser the side nav is on screen, so there both cut, as before. A Back the app didn't start (the
 iPhone's swipe in from the left edge, a browser's Back button) is not marked and cuts: the phone has
 already slid the old page away over a picture of the new one, and a transition after that showed the
@@ -209,7 +214,7 @@ tray and a sheet, with the sheet's motion.
 
 The default layout (Reading settings → Layout: Scroll | Pages). Each chapter is one page that
 scrolls top to bottom, and a chapter changes with a sideways page turn. The model is YouVersion's
-Bible reader (research_notes/iOS reading app UI patterns/youversion.md): its own open-source iOS
+Bible reader (pager-notes/research_notes/iOS reading app UI patterns/youversion.md): its own open-source iOS
 reader has floating ‹ › circles, chrome that follows the scroll, no auto-advance, and chapters that
 open at the top; Pager adds a drag that follows the finger, as UIPageViewController's scroll style
 does, opens the previous chapter at its end, and a chapter read before where the reader left it.

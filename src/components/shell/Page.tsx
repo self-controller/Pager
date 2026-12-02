@@ -44,7 +44,7 @@ export function PageHeader({
 }) {
   return (
     <>
-      <header className="sticky top-0 z-10 flex h-[var(--size-phone-header)] items-center gap-2 border-b border-detail bg-surface px-4 pt-[env(safe-area-inset-top)] md:hidden">
+      <header className="page-header sticky top-0 z-10 flex h-[var(--size-phone-header)] items-center gap-2 border-b border-detail bg-surface px-4 pt-[env(safe-area-inset-top)] md:hidden">
         <h1 className="flex-1 truncate font-display text-[19px] leading-6 font-semibold">{title}</h1>
         {actions}
       </header>

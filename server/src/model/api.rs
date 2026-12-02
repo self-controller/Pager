@@ -154,8 +154,6 @@ pub struct RemoteDevice {
 pub struct HealthRemote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<RemoteDevice>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suggested_origin: Option<String>,
     /// This computer's ID (its iroh endpoint), while remote access is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_id: Option<String>,
@@ -183,7 +181,7 @@ pub struct Health {
     pub reads_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
-    /// Present (possibly null) on the remote listener; present only with a suggestion locally.
+    /// Present (possibly null) over iroh; present locally only while iroh is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<Option<HealthRemote>>,
 }
@@ -196,7 +194,7 @@ pub struct DeviceView {
     pub created_at: String,
     pub last_seen_at: String,
     pub last_ip: Option<String>,
-    /// The phone's iroh endpoint ID for a device paired over iroh; null for one paired over Tailscale.
+    /// The phone's iroh endpoint ID (null only on old devices, all revoked).
     pub endpoint_id: Option<String>,
     pub status: String,
 }
@@ -205,9 +203,6 @@ pub struct DeviceView {
 #[serde(rename_all = "camelCase")]
 pub struct PairingWindow {
     pub code: String,
-    /// `<origin>/pair#code=XXXX-XXXX` for the Home Screen app, while a Tailscale address is set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
     /// `pager://pair?v=1&t=<ticket>&code=XXXX-XXXX` for the phone app, while iroh is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_url: Option<String>,
@@ -232,8 +227,6 @@ pub struct PairingState {
     pub open: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

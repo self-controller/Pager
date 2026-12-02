@@ -524,9 +524,9 @@ use axum::http::{Method, Request, Response};
 use http_body_util::BodyExt;
 use pager_server::app::{App, AppOptions};
 use pager_server::clock::Clock;
-use pager_server::http::{local_app, remote::remote_app};
+use pager_server::http::{local_app, remote::remote_app, Peer};
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 pub struct TestApp {
@@ -536,7 +536,23 @@ pub struct TestApp {
     pub clock: Clock,
     pub data_dir: PathBuf,
     pub reads_dir: PathBuf,
+    /// The test phones `remote_call` speaks for, as the iroh bridge would name them.
+    pub phones: Phones,
 }
+
+/// Which test phone (iroh endpoint) a remote call comes from. Each `POST /api/pair` comes from a new
+/// phone unless the call names one; the poll that collects the token, and any later call carrying
+/// that token, come from the same phone. Anything else comes from `DEFAULT_PHONE`.
+#[derive(Default)]
+pub struct Phones {
+    next: Mutex<u32>,
+    by_request: Mutex<HashMap<String, String>>,
+    by_token: Mutex<HashMap<String, String>>,
+}
+
+pub const DEFAULT_PHONE: &str = "phone-0";
+/// Where every test phone's connection comes from (the bridge's `ip:port`).
+pub const PHONE_ADDR: &str = "192.0.2.10:4433";
 
 pub struct Answer {
     pub status: u16,
@@ -551,14 +567,16 @@ pub struct Call<'a> {
     pub json: Option<Value>,
     pub headers: Vec<(&'a str, String)>,
     pub raw: Option<(String, Vec<u8>)>,
+    /// On the remote app: the phone this call comes from (see `Phones`); `Some(None)` sends no peer at all.
+    pub peer: Option<Option<String>>,
 }
 
 impl<'a> Call<'a> {
     pub fn get(path: &'a str) -> Call<'a> {
-        Call { method: "GET", path, json: None, headers: vec![], raw: None }
+        Call { method: "GET", path, json: None, headers: vec![], raw: None, peer: None }
     }
     pub fn new(method: &'a str, path: &'a str) -> Call<'a> {
-        Call { method, path, json: None, headers: vec![], raw: None }
+        Call { method, path, json: None, headers: vec![], raw: None, peer: None }
     }
     pub fn json(mut self, v: Value) -> Self {
         self.json = Some(v);
@@ -571,21 +589,27 @@ impl<'a> Call<'a> {
     pub fn token(self, t: &str) -> Self {
         self.header("Authorization", format!("Bearer {t}"))
     }
-    pub fn cookie(self, t: &str) -> Self {
-        self.header("Cookie", format!("pager_device={t}"))
+    /// From this phone (iroh endpoint ID).
+    pub fn peer(mut self, id: &str) -> Self {
+        self.peer = Some(Some(id.to_string()));
+        self
+    }
+    /// With no peer, as nothing but the bridge could send.
+    pub fn no_peer(mut self) -> Self {
+        self.peer = Some(None);
+        self
     }
 }
 
-pub fn make_app_with(clock: Clock, web: Option<PathBuf>, suggest: Option<String>) -> TestApp {
+pub fn make_app_with(clock: Clock, web: Option<PathBuf>) -> TestApp {
     let data_dir = temp_dir("pager-test-");
     let mut o = AppOptions::new(data_dir.clone());
     o.clock = clock.clone();
     o.mirror_delay_ms = 10;
     o.web = web;
-    o.suggest_origin = Some(Arc::new(move || suggest.clone()));
     let app = App::new(o).unwrap();
     let reads_dir = app.reads_dir.clone();
-    TestApp { local: local_app(&app), remote: remote_app(&app), app, clock, data_dir, reads_dir }
+    TestApp { local: local_app(&app), remote: remote_app(&app), app, clock, data_dir, reads_dir, phones: Phones::default() }
 }
 
 /// An app with its options adjusted (Context's transport, key and caps).
@@ -594,18 +618,29 @@ pub fn make_app_custom(clock: Clock, edit: impl FnOnce(&mut AppOptions)) -> Test
     let mut o = AppOptions::new(data_dir.clone());
     o.clock = clock.clone();
     o.mirror_delay_ms = 10;
-    o.suggest_origin = Some(Arc::new(|| None));
     edit(&mut o);
     let app = App::new(o).unwrap();
     let reads_dir = app.reads_dir.clone();
-    TestApp { local: local_app(&app), remote: remote_app(&app), app, clock, data_dir, reads_dir }
+    TestApp { local: local_app(&app), remote: remote_app(&app), app, clock, data_dir, reads_dir, phones: Phones::default() }
+}
+
+/// Turn remote access on and bind this app's iroh endpoint on loopback (relays off), so a pairing
+/// window has a ticket. The endpoint's own bridge answers real phones; `remote_call` stands in for it.
+pub async fn remote_on(t: &TestApp) {
+    let on = t.json("PATCH", "/api/settings/app", Some(serde_json::json!({ "remote": { "enabled": true } }))).await;
+    assert_eq!(on.status, 200, "{}", on.text);
+    t.app.iroh.start(t.app.clone(), t.remote.clone(), pager_server::remote::node::IrohOptions::loopback()).await.unwrap();
 }
 
 pub fn make_app() -> TestApp {
-    make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None, None)
+    make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None)
 }
 
 async fn send(router: &axum::Router, host: &str, c: Call<'_>) -> Answer {
+    send_as(router, host, c, None).await
+}
+
+async fn send_as(router: &axum::Router, host: &str, c: Call<'_>, peer: Option<Peer>) -> Answer {
     let mut req = Request::builder().method(Method::from_bytes(c.method.as_bytes()).unwrap()).uri(format!("http://{host}{}", c.path));
     let mut has_host = false;
     for (k, v) in &c.headers {
@@ -626,7 +661,11 @@ async fn send(router: &axum::Router, host: &str, c: Call<'_>) -> Answer {
     } else {
         Body::empty()
     };
-    let res: Response<Body> = router.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let mut req = req.body(body).unwrap();
+    if let Some(p) = peer {
+        req.extensions_mut().insert(p);
+    }
+    let res: Response<Body> = router.clone().oneshot(req).await.unwrap();
     let status = res.status().as_u16();
     let headers = res.headers().clone();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -650,17 +689,67 @@ impl TestApp {
         self.call(Call::get(path)).await
     }
 
+    /// The phone a remote call comes from (see `Phones`).
+    fn phone_for(&self, c: &Call<'_>) -> Option<Peer> {
+        let peer = |id: String| Some(Peer { endpoint_id: id, addr: PHONE_ADDR.into() });
+        match &c.peer {
+            Some(Some(id)) => return peer(id.clone()),
+            Some(None) => return None,
+            None => {}
+        }
+        let token = c.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).and_then(|(_, v)| v.strip_prefix("Bearer ")).map(str::to_string);
+        if let Some(id) = token.and_then(|t| self.phones.by_token.lock().unwrap().get(&t).cloned()) {
+            return peer(id);
+        }
+        if let Some(id) = c.json.as_ref().and_then(|j| j["requestId"].as_str()).and_then(|r| self.phones.by_request.lock().unwrap().get(r).cloned()) {
+            return peer(id);
+        }
+        if c.method == "POST" && c.path == "/api/pair" {
+            let mut n = self.phones.next.lock().unwrap();
+            *n += 1;
+            return peer(format!("phone-{n}"));
+        }
+        peer(DEFAULT_PHONE.into())
+    }
+
+    /// A call to the remote app, as the iroh bridge makes it: with the phone's endpoint attached.
     pub async fn remote_call(&self, c: Call<'_>) -> Answer {
-        send(&self.remote, "127.0.0.1:3007", c).await
+        let peer = self.phone_for(&c);
+        let id = peer.as_ref().map(|p| p.endpoint_id.clone());
+        let pairing = c.method == "POST" && c.path == "/api/pair";
+        let a = send_as(&self.remote, "pager", c, peer).await;
+        if let Some(id) = id {
+            if pairing && a.status == 201 {
+                self.phones.by_request.lock().unwrap().insert(a.body["requestId"].as_str().unwrap().to_string(), id.clone());
+            }
+            if let Some(token) = a.body["token"].as_str() {
+                self.phones.by_token.lock().unwrap().insert(token.to_string(), id);
+            }
+        }
+        a
     }
 
     /// A streaming response (SSE), not collected.
     pub async fn stream(&self, router: &axum::Router, host: &str, c: Call<'_>) -> Response<Body> {
+        self.stream_as(router, host, c, None).await
+    }
+
+    /// A streaming response from the remote app, from the phone `remote_call` would name.
+    pub async fn remote_stream(&self, c: Call<'_>) -> Response<Body> {
+        let peer = self.phone_for(&c);
+        self.stream_as(&self.remote, "pager", c, peer).await
+    }
+
+    async fn stream_as(&self, router: &axum::Router, host: &str, c: Call<'_>, peer: Option<Peer>) -> Response<Body> {
         let mut req = Request::builder().method(Method::from_bytes(c.method.as_bytes()).unwrap()).uri(format!("http://{host}{}", c.path)).header("Host", host);
         for (k, v) in &c.headers {
             req = req.header(*k, v);
         }
-        router.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap()
+        let mut req = req.body(Body::empty()).unwrap();
+        if let Some(p) = peer {
+            req.extensions_mut().insert(p);
+        }
+        router.clone().oneshot(req).await.unwrap()
     }
 
     pub fn write(&self, rel: &str, content: &str) -> PathBuf {

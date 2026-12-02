@@ -21,8 +21,6 @@ pub struct RecordSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoteSettings {
     pub enabled: bool,
-    /// The Tailscale address the Home Screen app uses (optional): the TCP listener runs only while it is set.
-    pub origin: Option<String>,
     /// Your own iroh relay (https://...), or null for n0's public relays.
     #[serde(default)]
     pub relay: Option<String>,
@@ -31,7 +29,7 @@ pub struct RemoteSettings {
     pub relay_token: Option<String>,
 }
 
-/// Context briefings (prompts/book-context.md).
+/// Context briefings (pager-notes/prompts/book-context.md).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextSettings {
@@ -59,7 +57,7 @@ impl Default for AppSettings {
             mirror: MirrorSettings { enabled: true, dir: None },
             record: RecordSettings { navigation: true, lookups: true, search: true, sessions: true, other: true },
             idle_shutdown_minutes: 360,
-            remote: RemoteSettings { enabled: false, origin: None, relay: None, relay_token: None },
+            remote: RemoteSettings { enabled: false, relay: None, relay_token: None },
             context: ContextSettings { phone_daily_limit: PHONE_DAILY_LIMIT_DEFAULT },
         }
     }

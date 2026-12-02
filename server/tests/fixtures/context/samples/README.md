@@ -2,7 +2,7 @@
 
 Real Context briefings for UI work and tests, made without the API: Sonnet agents followed the
 pipeline's prompt (`context-live --prompt-dir`) with stand-in tools, and their drafts went through
-the real verifier with live lookups (`context-live --draft`). See prompts/book-context.md,
+the real verifier with live lookups (`context-live --draft`). See pager-notes/prompts/book-context.md,
 "Testing with Claude Code agents".
 
 - `<name>.draft.json`: what the agent handed in (submit_briefing's input).

@@ -146,8 +146,8 @@ function RelaySettings({ relay, token }: { relay: string | null; token: string |
 }
 
 /**
- * Settings → Phone: remote access over iroh (and through tailscale serve, when its address is set),
- * pairing a phone with a code the desktop approves, and the phones paired so far. The computer only.
+ * Settings → Phone: remote access over iroh, pairing a phone with a code the desktop approves, and
+ * the phones paired so far. The computer only.
  */
 export function PhoneSettings() {
   const settings = useAppSettings();
@@ -158,16 +158,9 @@ export function PhoneSettings() {
     remote?.enabled && (!(h?.remote?.endpointId && h.remote.relay) || (remote.relay !== null && h.remote.relay !== remote.relay)) ? 2000 : false,
   );
   const update = useUpdateAppSettings();
-  const originId = useId();
-  const [origin, setOrigin] = useState("");
   const [pairing, setPairing] = useState(false);
-  const suggested = health.data?.remote?.suggestedOrigin;
   const computerId = remote?.enabled ? health.data?.remote?.endpointId : undefined;
   const relay = health.data?.remote?.relay;
-
-  useEffect(() => {
-    if (remote) setOrigin(remote.origin ?? "");
-  }, [remote?.origin]);
 
   useEffect(() => {
     if (remote) void health.refetch();
@@ -176,72 +169,23 @@ export function PhoneSettings() {
   if (settings.error) return <Alert error={settings.error} />;
   if (!remote) return <p className="text-[14px] leading-5 text-fg-2">Loading…</p>;
 
-  const typed = origin.trim();
-  const saveOrigin = (e?: FormEvent) => {
-    e?.preventDefault();
-    update.mutate({ remote: { origin: typed || null } });
-  };
-
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <span className="text-[15px] leading-5 font-medium">Remote access</span>
           <span className="text-[13px] leading-[18px] text-fg-2">
-            Read your library on your phone, anywhere: with the Pager app over iroh, or through Tailscale. Off until you turn it
-            on; only phones you pair can read.
+            Read your library on your phone, anywhere, with the Pager app. Off until you turn it on; only phones you pair can
+            read.
           </span>
         </div>
         <Switch
           label="Remote access"
           checked={remote.enabled}
           disabled={update.isPending}
-          onChange={(enabled) =>
-            update.mutate({
-              remote: enabled && typed !== (remote.origin ?? "") ? { enabled, origin: typed || null } : { enabled },
-            })
-          }
+          onChange={(enabled) => update.mutate({ remote: { enabled } })}
         />
       </div>
-
-      <form onSubmit={saveOrigin} className="flex flex-col gap-1.5">
-        <label htmlFor={originId} className="text-[14px] leading-5 font-semibold">
-          Tailscale address (optional)
-        </label>
-        <div className="flex gap-2">
-          <input
-            id={originId}
-            className={inputClass}
-            value={origin}
-            onChange={(e) => setOrigin(e.target.value)}
-            placeholder="https://my-pc.tail1234.ts.net"
-            spellCheck={false}
-            autoComplete="off"
-            inputMode="url"
-          />
-          <Button type="submit" variant="secondary" disabled={update.isPending || typed === (remote.origin ?? "")}>
-            Save
-          </Button>
-        </div>
-        <span className="text-[13px] leading-[18px] text-fg-2">
-          Only for the Home Screen app: the https address <code className="font-mono text-[12px]">tailscale serve</code>{" "}
-          gives this computer (docs/iphone.md). The Pager app doesn't need it.
-        </span>
-        {suggested && suggested !== remote.origin && (
-          <div>
-            <Button
-              size="sm"
-              variant="tertiary"
-              onClick={() => {
-                setOrigin(suggested);
-                update.mutate({ remote: { origin: suggested } });
-              }}
-            >
-              Use my tailnet name ({suggested.replace(/^https:\/\//, "")})
-            </Button>
-          </div>
-        )}
-      </form>
       <Alert error={update.error} />
 
       {computerId && (
@@ -263,12 +207,12 @@ export function PhoneSettings() {
         <Button
           variant="primary"
           icon={Smartphone}
-          disabled={!remote.enabled || !(computerId || remote.origin)}
+          disabled={!remote.enabled || !computerId}
           onClick={() => setPairing(true)}
         >
           Pair a phone
         </Button>
-        {remote.enabled && !computerId && !remote.origin && (
+        {remote.enabled && !computerId && (
           <span className="ml-3 text-[13px] leading-[18px] text-fg-2">Starting remote access…</span>
         )}
       </div>
@@ -354,7 +298,6 @@ function DeviceRow({ device }: { device: DeviceView }) {
       <span className={cx("text-[13px] leading-[18px]", active ? "text-fg-2" : "text-fg-3")}>
         {STATUS[device.status]} · last seen {formatShortDate(device.lastSeenAt)}
         {device.lastIp ? ` from ${device.lastIp}` : ""}
-        {device.endpointId ? " · over iroh" : ""}
       </span>
       <Alert error={rename.error ?? revoke.error} />
     </li>
@@ -440,21 +383,14 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
       </div>
     );
-  } else if (w?.open && w.code && (w.appUrl || w.url)) {
-    const link = (w.appUrl ?? w.url)!;
+  } else if (w?.open && w.code && w.appUrl) {
+    const link = w.appUrl;
     body = (
       <div className="flex flex-col items-center gap-4 text-center">
         <QrCode text={link} size={240} label={`QR code for ${link}`} />
-        {w.appUrl ? (
-          <p className="text-[14px] leading-5 text-fg-2">
-            Scan the QR code with your iPhone's Camera to open the Pager app, or type this code in the app.
-          </p>
-        ) : (
-          <p className="text-[14px] leading-5 text-fg-2">
-            On your phone, open Pager from the Home Screen and type this code. Not installed yet? Scan the QR code to open
-            Pager in Safari, then Share → Add to Home Screen, and type the code in the installed app.
-          </p>
-        )}
+        <p className="text-[14px] leading-5 text-fg-2">
+          Scan the QR code with your iPhone's Camera to open the Pager app, or type this code in the app.
+        </p>
         <p
           className="font-mono text-[28px] leading-9 font-semibold tracking-[0.12em] select-all"
           aria-label={`Code ${w.code.split("").join(" ")}`}
@@ -465,14 +401,12 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           Expires in {countdown}
           {w.attempts ? ` · ${w.attempts} wrong ${w.attempts === 1 ? "try" : "tries"} of 5` : ""}
         </p>
-        {w.appUrl && (
-          <div className="flex w-full flex-col gap-1 text-left">
-            <span className="text-[13px] leading-[18px] text-fg-2">The link, for the fake phone:</span>
-            <code className="rounded-sm bg-surface-2 px-2 py-1.5 font-mono text-[11px] leading-4 break-all select-all">
-              {w.appUrl}
-            </code>
-          </div>
-        )}
+        <div className="flex w-full flex-col gap-1 text-left">
+          <span className="text-[13px] leading-[18px] text-fg-2">The link, for the fake phone:</span>
+          <code className="rounded-sm bg-surface-2 px-2 py-1.5 font-mono text-[11px] leading-4 break-all select-all">
+            {link}
+          </code>
+        </div>
       </div>
     );
   } else if (w && !w.open) {

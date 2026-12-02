@@ -9,7 +9,8 @@ import { Dialog } from "@/components/ui/Dialog";
 import { cx } from "@/lib/cx";
 import { pushLink } from "@/lib/pageTransition";
 
-const ACCEPT = ".epub,.txt,.md,.markdown,.html,.htm,.docx";
+/** The file types the library reads, for file pickers. */
+export const ACCEPT = ".epub,.txt,.md,.markdown,.html,.htm,.docx";
 
 interface Item {
   key: string;

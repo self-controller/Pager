@@ -4,7 +4,6 @@ use common::*;
 use pager_server::clock::Clock;
 use serde_json::{json, Value};
 
-const ORIGIN: &str = "https://fedora.tail1234.ts.net";
 
 fn chapter(n: &str) -> String {
     let paras: Vec<String> = (1..=120).map(|i| format!("Paragraph {i} of chapter {n}, with enough words in it to fill part of a page at an easy pace.")).collect();
@@ -16,9 +15,9 @@ fn book_text() -> String {
 }
 
 async fn remote_setup(enable: bool) -> TestApp {
-    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None, None);
+    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None);
     if enable {
-        assert_eq!(t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true, "origin": ORIGIN } }))).await.status, 200);
+        remote_on(&t).await;
     }
     t
 }

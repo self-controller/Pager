@@ -18,9 +18,8 @@ type Step = { kind: "form" } | { kind: "waiting"; request: PairRequestResult } |
 
 /**
  * Pairing this phone: the code the computer shows (from the QR link's #code= or typed), a name, then
- * waiting while the computer allows it. In the iPhone app the app keeps the credential (its scheme
- * handler takes the token out of the answer). Over Tailscale it arrives as a cookie the Home Screen
- * app keeps; Safari's cookies are not shared with it, so pairing happens inside the installed app.
+ * waiting while the computer allows it. The iPhone app keeps the credential (its scheme handler
+ * takes the token out of the answer).
  */
 export function PairPage() {
   const codeId = useId();
@@ -32,8 +31,6 @@ export function PairPage() {
   const [step, setStep] = useState<Step>({ kind: "form" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // iOS Safari says false; the Home Screen app says true; other browsers don't say.
-  const inSafari = (navigator as Navigator & { standalone?: boolean }).standalone === false;
 
   useEffect(() => {
     document.title = "Pair this phone · Pager";
@@ -131,11 +128,6 @@ export function PairPage() {
                 On your computer, open Pager, then Settings, then Phone, and choose Pair a phone. Type the code it shows.
               </p>
             </div>
-            {inSafari && (
-              <p className="rounded-sm bg-surface-2 px-3 py-2.5 text-[14px] leading-5">
-                Add Pager to your Home Screen first, then pair from there. The installed app has its own storage. (Share, then Add to Home Screen.)
-              </p>
-            )}
             {paired && (
               <p className="rounded-sm bg-surface-2 px-3 py-2.5 text-[14px] leading-5">
                 This phone is already paired as “{paired.name}”.{" "}

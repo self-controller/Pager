@@ -263,6 +263,11 @@ pub const MIGRATIONS: &[&str] = &[
     fetched_at TEXT NOT NULL
   );
   "#,
+    // v9: phones pair over iroh only. A device with no endpoint (paired over the old Tailscale path)
+    // can no longer be used anywhere, so it is revoked.
+    r#"
+  UPDATE devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE endpoint_id IS NULL AND revoked_at IS NULL;
+  "#,
 ];
 
 pub const SCHEMA_VERSION: usize = MIGRATIONS.len();

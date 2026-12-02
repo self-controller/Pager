@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ArrowDownToLine, CircleX, FilePlus2, FolderPlus, FolderX, LayoutGrid, PencilLine, Plus, Rows3, Trash2, ArrowRightToLine, BookOpen, FolderOpen } from "lucide-react";
-import { offline } from "@/api";
+import { ArrowDownToLine, CircleX, FilePlus2, FolderPlus, FolderX, LayoutGrid, PencilLine, Plus, Rows3, Trash2, ArrowRightToLine, BookOpen, FolderOpen, FolderSearch } from "lucide-react";
+import { api, offline } from "@/api";
 import { useCanChangeFiles, useSearchDocuments, useTree } from "@/api/hooks";
-import { AddBookDialog } from "@/components/library/AddBookDialog";
+import { ACCEPT, AddBookDialog } from "@/components/library/AddBookDialog";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { DeleteDialog, MoveDialog, NewFileDialog, NewFolderDialog, RenameDialog } from "@/components/library/dialogs";
 import { FolderSkeleton, FolderView, type Target } from "@/components/library/FolderView";
@@ -20,6 +20,7 @@ import { ContextMenu, type MenuEntry, type MenuState } from "@/components/ui/Con
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ServiceError } from "@/components/ui/ServiceError";
 import { useToast } from "@/components/ui/Toast";
+import { revealLabel } from "@/lib/fileManager";
 import { readHref } from "@/lib/links";
 import { markTransition } from "@/lib/pageTransition";
 import { canOpen, keptState, useOffline } from "@/offline";
@@ -115,6 +116,17 @@ export function LibraryPage() {
   const onDropFiles = useCallback((files: File[]) => canChange && setDialog({ kind: "add", files }), [canChange]);
   const dragging = useFileDrop(onDropFiles) && canChange;
 
+  // The toolbar's Upload button: the system file picker, then the Add dialog shows each file's progress.
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const pickFiles = useCallback(() => uploadRef.current?.click(), []);
+
+  // Show in Finder: the backend opens the file manager on this computer. Not in preview mode, which has no disk.
+  const canReveal = canChange && api.mode === "http";
+  const reveal = useCallback(
+    (rel: string) => void api.revealPath(rel).catch(() => toast({ message: "Couldn't open that in the file manager." })),
+    [toast],
+  );
+
   // Keys a file manager answers to: "/" searches, Backspace goes up a folder.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -152,10 +164,11 @@ export function LibraryPage() {
             "separator",
           ] satisfies MenuEntry[])
         : []),
+      ...(canReveal ? ([{ id: "reveal", label: revealLabel(), icon: FolderSearch, onSelect: () => reveal(dir) }, "separator"] satisfies MenuEntry[]) : []),
       { id: "compact", label: "Compact view", icon: Rows3, checked: settings.libraryView === "compact", onSelect: () => updateSettings({ libraryView: "compact" }) },
       { id: "detailed", label: "Detailed view", icon: LayoutGrid, checked: settings.libraryView === "detailed", onSelect: () => updateSettings({ libraryView: "detailed" }) },
     ],
-    [settings.libraryView, canChange],
+    [settings.libraryView, canChange, canReveal, reveal, dir],
   );
 
   const sayAway = useCallback(
@@ -216,6 +229,7 @@ export function LibraryPage() {
         disabled: target.kind === "file" && (!target.file.doc || !canOpen(copy, target.file.doc.id)),
       },
       ...downloadItems(target),
+      ...(canReveal ? ([{ id: "reveal", label: revealLabel(), icon: FolderSearch, onSelect: () => reveal(target.path) }] satisfies MenuEntry[]) : []),
       ...(canChange
         ? ([
             { id: "rename", label: "Rename…", icon: PencilLine, hint: "F2", onSelect: () => setDialog({ kind: "rename", target }) },
@@ -225,7 +239,7 @@ export function LibraryPage() {
           ] satisfies MenuEntry[])
         : []),
     ],
-    [openTarget, canChange, copy, downloadItems],
+    [openTarget, canChange, canReveal, reveal, copy, downloadItems],
   );
 
   const onCommand = useCallback(
@@ -275,7 +289,23 @@ export function LibraryPage() {
         mode={mode}
         onMode={setMode}
         searchRef={searchRef}
+        onUpload={canChange ? pickFiles : undefined}
+        onReveal={canReveal ? () => reveal(dir) : undefined}
       />
+      {canChange && (
+        <input
+          ref={uploadRef}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) setDialog({ kind: "add", files });
+          }}
+        />
+      )}
 
       {searching ? (
         <SearchResults q={q} results={search.data} isPending={search.isPending} error={search.error} onRetry={() => void search.refetch()} />

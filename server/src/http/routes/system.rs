@@ -14,21 +14,14 @@ use axum::routing::{get, post};
 use std::sync::Arc;
 
 pub fn mount(api: Api, remote: bool) -> Api {
-    // The remote listener answers /health itself, ahead of the shared router.
+    // The remote app answers /health itself, ahead of the shared router.
     let api = if remote { api } else { api.add("GET", "/health", get(health)) };
     api.add("POST", "/shutdown", post(shutdown)).add("GET", "/assets/:file", get(asset))
 }
 
-// The remote listener answers /health itself, so this one is only ever seen on this computer.
+// The remote app answers /health itself, so this one is only ever seen on this computer.
 async fn health(State(app): State<Arc<App>>) -> Response {
-    let suggest = app.suggest_origin.clone();
-    let suggested = tokio::task::spawn_blocking(move || suggest()).await.ok().flatten();
-    let iroh = app.iroh.info();
-    let remote = if suggested.is_some() || iroh.is_some() {
-        Some(Some(HealthRemote { device: None, suggested_origin: suggested, endpoint_id: iroh.as_ref().map(|i| i.endpoint_id.clone()), relay: iroh.and_then(|i| i.relay), relay_token: None }))
-    } else {
-        None
-    };
+    let remote = app.iroh.info().map(|i| Some(HealthRemote { device: None, endpoint_id: Some(i.endpoint_id), relay: i.relay, relay_token: None }));
     ok(Health {
         app: "pager".into(),
         api_version: API_VERSION,

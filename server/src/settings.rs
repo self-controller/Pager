@@ -12,24 +12,6 @@ use serde_json::{json, Map, Value};
 
 const MAX_SCOPE_BYTES: usize = 64 * 1024;
 
-/// The phone's origin, exactly: https://<name>, or http:// on a loopback name for trying it on this computer.
-fn parse_origin(raw: &Value) -> Result<Option<String>> {
-    if raw.is_null() {
-        return Ok(None);
-    }
-    let s = raw.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| invalid("remote.origin is an address like https://my-pc.tail1234.ts.net, or null."))?;
-    let url = url::Url::parse(s).map_err(|_| invalid("remote.origin should be an address like https://my-pc.tail1234.ts.net."))?;
-    let host = url.host_str().unwrap_or("");
-    let local = url.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1");
-    if url.scheme() != "https" && !local {
-        return Err(invalid("remote.origin must start with https:// (tailscale serve gives your computer an https address)."));
-    }
-    if !url.username().is_empty() || url.password().is_some() || url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        return Err(invalid("remote.origin is just the address, with no path after it."));
-    }
-    Ok(Some(url.origin().ascii_serialization()))
-}
-
 /// Your own iroh relay, as iroh takes it (https://relay.example.com/), or null for n0's public relays.
 fn parse_relay(raw: &Value) -> Result<Option<String>> {
     if raw.is_null() {
@@ -124,10 +106,6 @@ impl Core {
             idle_shutdown_minutes: get(&["idleShutdownMinutes"]).and_then(|v| v.as_i64()).unwrap_or(d.idle_shutdown_minutes),
             remote: RemoteSettings {
                 enabled: get(&["remote", "enabled"]).and_then(|v| v.as_bool()).unwrap_or(false),
-                origin: match get(&["remote", "origin"]) {
-                    Some(Value::String(s)) => Some(s),
-                    _ => None,
-                },
                 relay: match get(&["remote", "relay"]) {
                     Some(Value::String(s)) => Some(s),
                     _ => None,
@@ -244,9 +222,6 @@ impl Core {
             keys.push("idleShutdownMinutes");
         }
         if let Some(r) = p.get("remote").and_then(Value::as_object) {
-            if let Some(o) = r.get("origin") {
-                cur.remote.origin = parse_origin(o)?;
-            }
             if let Some(e) = r.get("enabled") {
                 cur.remote.enabled = e.as_bool().ok_or_else(|| invalid("remote.enabled is true or false."))?;
             }

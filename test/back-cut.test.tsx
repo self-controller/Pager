@@ -88,7 +88,7 @@ async function traverse(delta: number): Promise<void> {
 /** The system's Back: the iPhone's edge swipe, a browser's button. */
 const systemBack = () => traverse(-1);
 
-/** The tab was left once and come back to (tab switches crossfade), then a briefing was opened. */
+/** The page was left once with a view transition and come back to, then a briefing was opened. */
 async function inABriefingAfterATabSwitch() {
   await go("/", { viewTransition: true });
   await go("/assistant", { viewTransition: true });
@@ -137,7 +137,7 @@ describe("a Back the app didn't start", () => {
     expect(router.state.location.search).toBe("");
   });
 
-  it("gives the API back afterwards: a tab switch still crossfades", async () => {
+  it("gives the API back afterwards: a navigation that asks still gets its transition", async () => {
     await mount({ cut: true });
     await inABriefingAfterATabSwitch();
     await systemBack();

@@ -2,7 +2,7 @@
  * The chapter turn in the Scroll layout: pure rules for the sideways drag that slides one chapter
  * out and its neighbour in, as a page turn. ScrollView gathers the pointer facts and asks here.
  * Timings follow UIPageViewController's feel; YouVersion's own reader only has buttons
- * (research_notes/iOS reading app UI patterns/youversion.md).
+ * (pager-notes/research_notes/iOS reading app UI patterns/youversion.md).
  */
 
 import { LONG_PRESS_MS, type PointerKind } from "./gestures";

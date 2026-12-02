@@ -240,7 +240,7 @@ export const ErrorCodes = {
   /** The adapter cannot do this (e.g. the mock cannot read paths on disk). */
   unsupported: "unsupported",
   invalid: "invalid_request",
-  /** No valid device credential on the remote listener: pair this phone (the app goes to /pair). */
+  /** No valid device credential on the remote app: pair this phone (the app goes to /pair). */
   unauthorized: "unauthorized",
   /** A pairing code or request that is no longer valid: start again. */
   gone: "gone",

@@ -49,7 +49,7 @@ import { Timeline } from "./Timeline";
 const LEVELS: ContextLevel[] = ["general", "student", "scholar"];
 
 /**
- * Context: a sourced briefing on what's around the open book (prompts/book-context.md, Phase 2), or,
+ * Context: a sourced briefing on what's around the open book (pager-notes/prompts/book-context.md, Phase 2), or,
  * from "Context for this" (Phase 3), a focused briefing on one name or work in it.
  */
 export function ContextPanel({ context }: ToolPanelProps) {

@@ -124,12 +124,12 @@ describe("a marked navigation with no transition", () => {
 });
 
 describe("interrupted", () => {
-  it("a mark set during a tab's crossfade waits for its own transition", () => {
+  it("a mark set during another transition waits for its own", () => {
     const p = page();
-    p.at("library", true); // a tab switch runs
+    p.at("library", true); // another transition runs
     p.at("highlights", true);
     p.mark.mark("push"); // a highlight is tapped before it ends
-    p.at("highlights"); // the crossfade ends (the router skipped it)
+    p.at("highlights"); // it ends (the router skipped it)
     expect(p.vt).toBe("push");
     p.at("highlights", true); // the push starts
     p.at("book", true);
@@ -140,7 +140,7 @@ describe("interrupted", () => {
   it("a mark set during a transition is cleared at its end when the navigation ran without one", () => {
     const p = page();
     p.at("book");
-    p.at("book", true); // a tab switch runs
+    p.at("book", true); // an unmarked transition runs
     p.mark.mark("pop");
     p.at("library", true); // Back landed with no transition of its own
     p.at("library"); // the tab's transition ends

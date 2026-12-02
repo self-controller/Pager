@@ -516,10 +516,9 @@ async fn tool_records_still_work_for_the_context_tool() {
     assert_eq!(one.status, 200, "{}", one.text);
 }
 
-/// Pairs a phone over the remote listener and returns its bearer token.
+/// Pairs a phone with the remote app and returns its bearer token.
 async fn pair_phone(t: &TestApp) -> String {
-    let on = t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true, "origin": "https://fedora.tail1234.ts.net" } }))).await;
-    assert_eq!(on.status, 200, "{}", on.text);
+    remote_on(t).await;
     let w = t.json("POST", "/api/devices/pairing", None).await;
     let req = t.remote_call(Call::new("POST", "/api/pair").json(json!({ "code": w.body["code"], "name": "iPhone" }))).await;
     t.json("POST", "/api/devices/pairing/approve", Some(json!({ "requestId": req.body["requestId"] }))).await;

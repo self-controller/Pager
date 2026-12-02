@@ -215,11 +215,12 @@
    middle); the compact line starts its text where the pill's text starts. */
 .reader-top-bar {
   --label-shift: calc(var(--size-top-bar) / 2 - 3px);
-  --label-x: 66px; /* the row's 8px, Back's 40, the gap's 8, the pill's 10 */
+  /* the row's 8px, Back's 40, the gap's 8, the pill's 10 (and the Mac's traffic lights, tokens.css) */
+  --label-x: calc(66px + var(--titlebar-lead));
 }
 .reader-top-bar[data-label^="title"] {
   --label-shift: calc(var(--size-top-bar) / 2 - 23px);
-  --label-x: 56px;
+  --label-x: calc(56px + var(--titlebar-lead));
 }
 .reader-top-bar[data-label="title-only"] {
   --label-shift: calc(var(--size-top-bar) / 2 - 14px);
@@ -230,6 +231,12 @@
   }
   .reader-top-bar[data-label^="title"] {
     --label-x: 64px;
+  }
+}
+/* In the Mac app, narrower than 768px: Back clears the traffic lights (tokens.css). */
+@media (max-width: 767px) {
+  :root[data-shell="mac"] .top-bar-row {
+    padding-left: calc(8px + var(--titlebar-lead));
   }
 }
 /* Hidden, text under the bar (Scroll) can be tapped and selected; only the compact line takes taps. */
@@ -705,43 +712,46 @@
   }
 }
 
-/* Switching tabs: the screen crossfades, barely (the tab links ask react-router for a view
-   transition; nothing else does). It is the root's crossfade, a snapshot of the screen, so a page
-   scrolled down fades out where it was. The tab bar and the side nav are in it too, but they are
-   the same in both snapshots and both fades use the same curve, so they hold still; only the old
-   tab's state fades, while the live bubble slides. (Lifting the glass pill out on its own snapshot
-   drew its backdrop as a square box during the fade.) Without the View Transitions API the page
-   just switches. 100 ms: a change of content is quick, a change of place (below) takes longer. */
-:root {
-  --tab-fade-duration: 100ms;
-}
-/* The group's own animation runs 250 ms by default, and until it ends the page is a still picture
-   that takes no taps: it ends with the fade. */
+/* View transitions: only a marked one moves (`data-vt`, below); every other one is a cut.
+   Switching tabs is a cut, as the system's own tab bars are: the tab links ask for no view
+   transition at all (useNativeTabs, BottomTabBar, SideNav). They used to crossfade the root for
+   100 ms, and that crossfade made everything the two tabs share (headers, icons, text, hairlines)
+   flicker: setting `animation` on ::view-transition-old/new replaces the browser's own animation
+   list, and with it the `plus-lighter` blend the browser applies through that list. Without that
+   blend the two snapshots are stacked over each other, so a pixel identical in both drew at 75 %
+   halfway through (measured in WebKit: #111 drew as #4d4d4d). The rules for whatever comes next:
+   - a transition of the root snapshots every pixel and takes no taps while it runs: keep it for a
+     change of place (a book opening or closing), never for a change of content;
+   - one that blends the old and new pictures sets `mix-blend-mode: plus-lighter` itself, and
+     one that moves opaque pictures sets `normal`, beside any `animation` it gives them.
+   test/view-transitions.test.ts holds this stylesheet to both.
+   An unmarked transition (a Back the router transitions because the way in had one) shows the new
+   page at once: the group, and the new picture, don't animate, and the old picture isn't drawn. */
 ::view-transition-group(root) {
-  animation-duration: var(--tab-fade-duration);
+  animation: none;
 }
 ::view-transition-old(root) {
-  animation: tab-fade-out var(--tab-fade-duration) ease-out both;
+  display: none;
 }
 ::view-transition-new(root) {
-  animation: tab-fade-in var(--tab-fade-duration) ease-out both;
+  animation: none;
 }
-@keyframes tab-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes tab-fade-in {
-  from {
-    opacity: 0;
-  }
+/* Under the two pictures, the page's own colour: a WKWebView that draws no background of its own
+   (the Mac app's, so dark mode never starts white) would otherwise show the window through any
+   gap a slide leaves. */
+::view-transition {
+  background: var(--bg-primary);
 }
 
 /* Opening a book, and going back: a change of place, so the screen slides. The same view transition
    of the root as a tab switch; `data-vt` on <html> (src/lib/pageTransition.ts) says which this one is,
    and is there only while it runs. Push: the book comes in from the right over the list, which
    moves a little way left, undimmed. Pop: the reverse, the book on top. Both pages are opaque, so
-   they are drawn as they are, not blended as a crossfade's are. */
+   they are drawn as they are, not blended as a crossfade's are. The group stays still (both
+   pictures are the whole screen), so the transition lasts as long as the slide. */
+:root[data-vt]::view-transition-old(root) {
+  display: block;
+}
 :root[data-vt]::view-transition-old(root),
 :root[data-vt]::view-transition-new(root) {
   mix-blend-mode: normal;
@@ -795,11 +805,6 @@
    and in again with the page. There a book opens and closes with a cut, as it always has: the new
    page is shown at once. */
 @media (min-width: 768px) {
-  /* The group's own animation too (250 ms by default): while it ran, the page was a still picture
-     that took no clicks. */
-  :root[data-vt]:not([data-native-tabs])::view-transition-group(root) {
-    animation: none;
-  }
   :root[data-vt]:not([data-native-tabs])::view-transition-old(root) {
     display: none;
   }
@@ -814,7 +819,7 @@
   ::view-transition-new(*) {
     animation: none !important;
   }
-  ::view-transition-old(root) {
+  :root[data-vt]::view-transition-old(root) {
     display: none;
   }
 }
@@ -912,4 +917,15 @@ dialog .context-map {
     background: var(--accent-bg);
     box-shadow: 0 0 0 8px var(--accent-bg);
   }
+}
+
+/* The Mac app's traffic lights float over the page's top-left corner (tokens.css). The phone-width
+   page header starts after them; from 768px the side nav's wordmark sits below them. */
+@media (max-width: 767px) {
+  :root[data-shell="mac"] .page-header {
+    padding-left: calc(16px + var(--titlebar-lead));
+  }
+}
+:root[data-shell="mac"] .side-nav-head {
+  padding-top: 28px;
 }

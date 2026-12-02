@@ -55,19 +55,9 @@ export interface AppSettings {
   };
   /** Stop the background server after this long with no open tabs; 0 = never. */
   idleShutdownMinutes: number;
-  /**
-   * Reading from a paired phone: over iroh (the computer's endpoint, dialled by ID), and until the
-   * cut-over through a second loopback listener (PAGER_REMOTE_PORT, 3007) behind Tailscale, which runs
-   * only while `origin` is set. Off by default.
-   */
+  /** Reading from a paired phone, over iroh (the computer's endpoint, dialled by ID). Off by default. */
   remote: {
     enabled: boolean;
-    /**
-     * The exact HTTPS origin the phone uses over Tailscale, e.g. https://fedora.tail1234.ts.net, or null.
-     * Optional: only the Tailscale path uses it (its QR link and CSRF check); the server never guesses
-     * it from Host.
-     */
-    origin: string | null;
     /** Your own iroh relay (https://...), or null for n0's public relays. A change restarts the endpoint. */
     relay: string | null;
     /**

@@ -83,6 +83,7 @@ outside the folder (through a symlink) is refused with `invalid_request` or `for
 | `POST /files/move` | `{ from, to }` → `{ path, document? }`. Renames or moves a file or folder (`to` is the full new path). Documents keep their ids, anchors and progress; a title that came from the file name follows the name (the file's own metadata is read again to tell). A file keeps its extension. 409 if the target exists. |
 | `DELETE /files?path=` | 204. Moves the file or folder into `reads/.trash/<timestamp>/` and soft-deletes its documents. Putting the file back brings the document back, highlights and all. |
 | `POST /files/import` | `{ dir, path }` → 201 `IngestJob`. Copies a file from anywhere on the machine (`~` is expanded) into `reads/<dir>/`, or a folder's readable files with their structure (an async job: poll `GET /jobs/:id`). The original is untouched. The same bytes already in the library return that document instead of a copy. |
+| `POST /files/reveal` | `{ path }` → 204. Opens the file manager on this computer at that file (selected) or folder (`""` is the root): `open`/`open -R` on macOS, `explorer` on Windows, `xdg-open` elsewhere. Not available to a paired device. |
 | `GET /search/documents?q&limit` | `DocumentSearchResult[]`: for each document, `matched` (`title`, `author`, `fileName`), up to three `hits` (the FTS passages below, in rank order) and `totalHits`. Title, author and file-name matches come first. An empty or unsearchable query answers `[]`. |
 
 Every change through these routes, and every change the watcher sees in the folder (debounced), is
@@ -228,7 +229,7 @@ any settings response and cannot `PATCH /settings/app`.
 | `PATCH /settings/global` | patch returns `SettingsResponse` |
 | `PATCH /settings/documents/:id` | patch returns `SettingsResponse` |
 | `DELETE /settings/documents/:id` | resets the document to global, 204 |
-| `PATCH /settings/app` | deep patch of `AppSettings` returns `SettingsResponse`. `remote: { enabled, origin, relay, relayToken }` turns remote access on and off at once, without a restart; `origin` is optional (see [Phones](#phones-the-remote-listener-m6)). `context: { phoneDailyLimit }` is a whole number from 0 to 100 (default 10): the paid Context runs each phone may start in 24 hours. |
+| `PATCH /settings/app` | deep patch of `AppSettings` returns `SettingsResponse`. `remote: { enabled, relay, relayToken }` turns remote access on and off at once, without a restart (see [Phones](#phones-the-remote-app-m6)). `context: { phoneDailyLimit }` is a whole number from 0 to 100 (default 10): the paid Context runs each phone may start in 24 hours. |
 | `GET /presets`, `POST /presets {name, values}`, `PATCH /presets/:id`, `DELETE /presets/:id` | named snapshots. Apply one by PATCHing its values into a scope. |
 
 `shared/src/settings.ts` suggests a starting vocabulary (`ReadingSettingsSuggestion`).
@@ -254,7 +255,7 @@ interactions:
 Close the `EventSource` while the tab is hidden. It resumes with Last-Event-ID, so nothing is lost,
 and browsers allow only 6 connections per origin.
 
-On the remote listener the stream leaves out `source.*` events (their payloads carry paths on the
+On the remote app the stream leaves out `source.*` events (their payloads carry paths on the
 computer; `tree.changed` and `document.*` say the same thing to a UI), and it ends the moment its device
 is revoked or remote access is switched off. Reconnecting then answers 401, which an `EventSource`
 reports as `readyState === CLOSED`.
@@ -300,22 +301,15 @@ plan builds the mirror on it). It answers `SyncManifest`:
   with `full: true`.
 - `contentHash` (sha256) and `size` (bytes) are the current revision's file.
 
-## Phones: the remote listener (M6)
+## Phones: the remote app (M6)
 
 Remote access is **off by default**. With `PATCH /settings/app { remote: { enabled: true } }` the
-server binds an iroh endpoint for the phone app ([Phones over iroh](#phones-over-iroh) below). While
-`origin` is set as well, it also starts a second listener on **127.0.0.1** only
-(`PAGER_REMOTE_PORT`, default 3007), meant to sit behind `tailscale serve` (setup:
-[docs/iphone.md](docs/iphone.md)); setting or clearing `origin` starts or stops that listener alone.
-Both stop when the setting is turned off, closing their open streams. Port 3006 and its Host guard
-are unchanged.
+server binds an iroh endpoint for the phone app ([Phones over iroh](#phones-over-iroh) below; setup:
+[docs/iphone.md](docs/iphone.md)). Turning it off stops the endpoint, closing every phone's
+connections. No port listens for phones: each request a phone sends over iroh is handed to the
+**remote app** inside the process, and a request that didn't come through iroh is refused (403). Port
+3006 and its Host guard are unchanged.
 
-- **`origin`** (optional) is the exact address the Home Screen app uses over Tailscale, e.g.
-  `https://fedora.tail1234.ts.net` (https, or http on a loopback name for trying the phone layout in a
-  desktop browser, `http://localhost:3007`). The Tailscale path's QR link and CSRF check use it; the
-  server never guesses it from `Host` or `X-Forwarded-*`. iroh doesn't need it. On the local listener,
-  `GET /health` adds `remote: { suggestedOrigin }` when `tailscale status --json` knows this computer's
-  MagicDNS name.
 - **`relay`** is your own iroh relay (`https://…`), or null for n0's public relays. Changing it
   restarts the endpoint. With it set, the endpoint uses that relay alone, with no n0 discovery. Setting
   it up: `docs/relay.md`.
@@ -323,19 +317,14 @@ are unchanged.
   null: 16 to 256 visible ASCII characters. It needs `relay` (400 without it), and setting `relay` to
   null clears it. Changing it restarts the endpoint too. It leaves the computer only in the pairing
   link (`rt`) and in health to a paired phone over iroh; `GET /settings` never sends `app` to a phone.
-- **Same app, same origin.** The remote listener serves the built web app and `/api` together. The app
-  shell is served without a credential (it holds no user data); `/api` needs a paired device, except
-  `GET /api/health`, `POST /api/pair` and `POST /api/pair/poll`.
+- **`/api` only.** The phone app carries its own copy of the web app, so the remote app serves no
+  pages. `/api` needs a paired device, except `GET /api/health`, `POST /api/pair` and
+  `POST /api/pair/poll`.
 - **Credential.** A paired device holds a 256-bit random token; the server stores only its sha256 and
-  compares hashes in constant time. The web app holds it as a cookie, `pager_device` (`HttpOnly;
-  Secure; SameSite=Strict; Path=/; Max-Age` 90 days, renewed on every cookie-authenticated answer),
-  because `EventSource` and `<img>` can't send headers. A native app sends `Authorization: Bearer
-  <token>`; an Authorization header always wins over the cookie.
-- **Refused with 401 `unauthorized`:** no credential, an unknown one, a revoked device, or one unseen for
-  90 days (`expired`; `last_seen_at` is written at most once a minute).
-- **CSRF.** A change (anything but GET, HEAD, OPTIONS) authenticated by the cookie must carry
-  `Sec-Fetch-Site: same-origin`, or no `Sec-Fetch-Site` and an `Origin` equal to `remote.origin`;
-  otherwise 403. Bearer requests skip this: nothing sends them on the user's behalf.
+  compares hashes in constant time. The app sends it as `Authorization: Bearer <token>`, and it counts
+  only from the endpoint the device paired from (see [Phones over iroh](#phones-over-iroh)).
+- **Refused with 401 `unauthorized`:** no credential, an unknown one, a revoked device, one unseen for
+  90 days (`expired`; `last_seen_at` is written at most once a minute), or a token from another phone.
 - **Deny by default.** Only the routes below reach their handlers; everything else answers 403
   `forbidden` ("That isn't available from a phone.") before any handler runs. A test fails if a route is
   added to the server without being put on one of these lists.
@@ -354,13 +343,13 @@ are unchanged.
 | `POST /events`, `GET /stream`, `GET /assets/:file`, `GET /tree`, `GET /sync/manifest` | the journal (recording switches apply), the stream, images, the folder tree, the manifest |
 | `GET /tools/context/status`, `GET /tools/context/briefings`, `GET/POST /tools/context/briefings/:id`, `GET /tools/context/runs/:rid` | Context briefings; a new run counts toward the phone's daily limit (see [Context](#context-sourced-briefings-phase-1)) |
 | `GET /tools/context/media` | The map's pictures and Wikipedia intros: free, nothing counts toward a limit |
-| `GET /health` | answered by the remote listener itself: `{ app, apiVersion, version, remote: { device: { id, name } } \| null }` |
+| `GET /health` | answered by the remote app itself: `{ app, apiVersion, version, remote: { device?, endpointId, relay?, relayToken? } \| null }` |
 
 Refused: `PATCH /settings/app` and changes to presets; `GET /events` and `DELETE /events`; `/sources*`;
 `POST /uploads`, `POST /files`, `POST /folders`, `POST /files/move`, `DELETE /files`, `POST /files/import`,
 `GET /jobs/:id`; `DELETE /documents/:id`, `POST /documents/:id/reload`, `POST /documents/:id/merge`;
 `GET /export`, `POST /import`, `GET /documents/:id/export`, `POST /mirror/rebuild`; `POST /shutdown`. The
-device routes below don't exist on the remote listener at all.
+device routes below don't exist on the remote app at all.
 
 **Pairing** follows RFC 8628's device flow, approved on the computer. The desktop opens a window (five
 minutes, one waiting phone at a time) with an 8-letter code from RFC 8628's base-20 alphabet, shown as
@@ -368,22 +357,19 @@ minutes, one waiting phone at a time) with an 8-letter code from RFC 8628's base
 hash. Five wrong codes, approval, expiry or cancelling close it; a denial doesn't, so the right phone
 can try again with the same code. The window lives in memory: a restart cancels it.
 
-| On the remote listener, no credential | Body → result |
+| Over iroh, no credential | Body → result |
 |---|---|
 | `POST /pair` | `{ code, name }` (name 1–64 characters) → 201 `{ requestId, pollSecret }`. Wrong code → 400 (counts toward the five). No window → 404. Window closed (five wrong codes, expired, cancelled, used) or already taken by another phone → 410 `gone`. |
-| `POST /pair/poll` | `{ requestId, pollSecret }` → 202 `{ status: "pending" }` until the desktop answers; then 200 `{ token, device: { id, name } }` with the cookie set, exactly once. Denied, expired, closed or already collected → 410. Poll every 2 s. |
-
-Both refuse a request whose `Sec-Fetch-Site` is another site's or whose `Origin` isn't `remote.origin`
-(403), so a page elsewhere can't spend the window's attempts.
+| `POST /pair/poll` | `{ requestId, pollSecret }` → 202 `{ status: "pending" }` until the desktop answers; then 200 `{ token, device: { id, name } }`, exactly once. Denied, expired, closed or already collected → 410. Poll every 2 s. |
 
 | On the local listener only | |
 |---|---|
-| `POST /devices/pairing` | opens a window → 201 `{ code, url?, appUrl?, expiresAt }`. `url` is `${origin}/pair#code=XXXX-XXXX` while an origin is set (the fragment never reaches a server); `appUrl` is the phone app's link while iroh is on ([Phones over iroh](#phones-over-iroh)). Just after remote access turns on it waits up to 3 s for iroh to reach its relay, so the link carries it. 409 if one is open; 400 if remote access is off, or if it is on with neither link to give (iroh didn't start and no origin is set). |
-| `GET /devices/pairing` | `{ open, code?, url?, appUrl?, expiresAt?, attempts, pending: { requestId, name, ip, at, endpointId? } \| null }`. `ip` is `X-Forwarded-For` as the bridge sent it, or where the iroh connection came from (informational). |
+| `POST /devices/pairing` | opens a window → 201 `{ code, appUrl, expiresAt }`. `appUrl` is the phone app's link ([Phones over iroh](#phones-over-iroh)). Just after remote access turns on it waits up to 3 s for iroh to reach its relay, so the link carries it. 409 if one is open; 400 if remote access is off, or if it is on but iroh didn't start. |
+| `GET /devices/pairing` | `{ open, code?, appUrl?, expiresAt?, attempts, pending: { requestId, name, ip, at, endpointId } \| null }`. `ip` is where the iroh connection came from (`ip:port`, or `relay`; informational). |
 | `POST /devices/pairing/approve` | `{ requestId }` → 201 `DeviceView`; the window closes |
 | `POST /devices/pairing/deny` | `{ requestId }` → 204; the window stays open |
 | `DELETE /devices/pairing` | closes the window, 204 |
-| `GET /devices` | `DeviceView[] { id, name, createdAt, lastSeenAt, lastIp, endpointId, status: "active" \| "revoked" \| "expired" }`, newest first; `endpointId` is the phone's iroh endpoint, null for a phone paired over Tailscale |
+| `GET /devices` | `DeviceView[] { id, name, createdAt, lastSeenAt, lastIp, endpointId, status: "active" \| "revoked" \| "expired" }`, newest first; `endpointId` is the phone's iroh endpoint (null only on devices from before iroh, all revoked by migration v9) |
 | `PATCH /devices/:id` | `{ name }` → `DeviceView` |
 | `DELETE /devices/:id` | revokes an active device (its next request is refused and its streams close), 204. On a device already revoked or expired, removes it from the list. |
 
@@ -398,7 +384,7 @@ process). This computer's ID is an Ed25519 public key whose secret lives at
 gives the computer a new ID, and every phone pairs again). A phone dials the ID and connects directly
 when it can, through a relay when it can't. No socket listens for phones on this path: every QUIC
 stream is handed to the remote app inside the process, and the peer's identity reaches the app as a
-request extension, never as a header.
+request extension, never as a header. A request without one is refused (403 `forbidden`).
 
 **`pager/1`** (the ALPN): one request per bidirectional stream.
 - The client writes a u32 big-endian length, a JSON head `{ v: 1, method, path, headers }` of at most
@@ -417,23 +403,19 @@ window is open. A phone keeps at most four connections (the oldest is closed, 19
 flight on each. Revoking a device closes its connections (17); turning remote access off closes them
 all (18).
 
-**Credential.** Over iroh the only credential is `Authorization: Bearer <token>`, and it is accepted
-only from the endpoint the device was paired from (`devices.endpoint_id`): a copied token is useless
-from any other phone, and over the Tailscale path. A token paired over Tailscale (no endpoint) is
-likewise refused over iroh. Cookies, CSRF and the pairing origin check don't apply: no browser is
-involved. `lastIp` and the pairing request's `ip` show where the connection came from (`ip:port`, or
-`relay`); `X-Forwarded-For` is ignored.
+**Credential.** The only credential is `Authorization: Bearer <token>`, and it is accepted only from
+the endpoint the device was paired from (`devices.endpoint_id`): a copied token is useless from any
+other phone. Cookies mean nothing. `lastIp` and the pairing request's `ip` show where the connection
+came from (`ip:port`, or `relay`); `X-Forwarded-For` is ignored.
 
 **Pairing over iroh.** `POST /api/pair` records the asking phone's endpoint ID with the request
 (`pending.endpointId` on the desktop), and approval writes it to the device. A phone pairing again
 replaces its earlier device: the old row is revoked, journalled as `device.revoked` with
-`replaced: true`. While iroh is on, `POST /devices/pairing` and `GET /devices/pairing` carry
-`appUrl`, `pager://pair?v=1&t=<EndpointTicket>&code=XXXX-XXXX[&rt=<relayToken>]`: the link the phone
+`replaced: true`. `POST /devices/pairing` and `GET /devices/pairing` carry `appUrl`, `pager://pair?v=1&t=<EndpointTicket>&code=XXXX-XXXX[&rt=<relayToken>]`: the link the phone
 app opens, whose ticket holds this computer's ID, its relay and its current direct addresses. `rt`
 (percent-encoded) is there while iroh runs with `remote.relayToken`; a phone given one binds with
-only the ticket's relay, carrying the token, since your relay has no n0 discovery. It needs no `origin`;
-`url`, the Home Screen app's link, is there only when one is set. Settings → Phone puts `appUrl` in
-the QR code when there is one, and shows it as text to copy.
+only the ticket's relay, carrying the token, since your relay has no n0 discovery. Settings → Phone
+puts `appUrl` in the QR code, and shows it as text to copy.
 
 **Health.** Over iroh, `GET /api/health` answers `remote: { device?, endpointId, relay?, relayToken? }`:
 this computer's ID and the relay carrying it once one is reached, so the phone can refresh the ticket
@@ -480,7 +462,7 @@ works, ideas, places, events) for a connection map; entities' dates and coordina
 Wikidata, for a timeline and a map. Since version 3 each entity may carry a `role`, what it is to the
 author in a few words ("Concept", "Publisher", "Rival theorist"), for its card on the map; the
 verifier tidies it and leaves it out past 32 characters or five words (the entity stays).
-The shapes are `shared/src/context.ts`; the build prompt is `prompts/book-context.md`.
+The shapes are `shared/src/context.ts`; the build prompt is `pager-notes/prompts/book-context.md`.
 
 **"Context for this" (Phase 3):** a briefing can be focused on one name or work the reader selected in
 the book, with `focus`. It is short (about 5–10 claims; the verifier keeps at most 12), about how that
@@ -532,7 +514,7 @@ name or a title …"). A focused run from a phone counts toward its daily limit 
 
 | Route | |
 |---|---|
-| `GET /health` | `Health { app: "pager", apiVersion: 1, version, pid, port, dataDir, readsDir, startedAt, remote? }` (the CLI uses it to recognise the server). On the remote listener: `{ app, apiVersion, version, remote }` only. The UI compares `apiVersion` with its own (`API_VERSION`, `shared/src/api.ts`) and shows "Update Pager" when they differ; only the iPhone app's bundled copy can fall behind. |
+| `GET /health` | `Health { app: "pager", apiVersion: 1, version, pid, port, dataDir, readsDir, startedAt, remote? }` (the CLI uses it to recognise the server). On the remote app: `{ app, apiVersion, version, remote }` only. The UI compares `apiVersion` with its own (`API_VERSION`, `shared/src/api.ts`) and shows "Update Pager" when they differ; only the iPhone app's bundled copy can fall behind. |
 | `GET /assets/<sha>.<ext>` | Images extracted from documents. Immutable, `nosniff`, sandboxed by CSP. |
 | `POST /shutdown` | Stops the server. Used by `pager --stop`. |
 
@@ -541,8 +523,8 @@ name or a title …"). A focused run from a phone counts toward its daily limit 
 | Code | HTTP | When |
 |---|---|---|
 | `invalid_request` | 400 | Bad body or query; a wrong pairing code |
-| `unauthorized` | 401 | Remote listener: no valid device credential. "Pair this phone with Pager to read your library." |
-| `forbidden` | 403 | Host or Origin check failed; a cookie change without same-origin proof; a route a paired device may not call |
+| `unauthorized` | 401 | Remote app: no valid device credential. "Pair this phone with Pager to read your library." |
+| `forbidden` | 403 | Host or Origin check failed; a route a paired device may not call; a remote-app request that didn't come over iroh |
 | `not_found` | 404 | No such document, section, annotation or path |
 | `conflict` | 409 | Same client id, different payload |
 | `stale_revision` | 409 | Coordinates refer to a revision that can no longer be rebuilt |
@@ -565,11 +547,9 @@ name or a title …"). A focused run from a phone counts toward its daily limit 
   sends neither and is allowed.
 - **Remote access is off by default.** When it is on, an iroh endpoint answers the phone app,
   closing any connection that isn't a paired phone's (or a phone asking to pair while a window is
-  open), and, only while a Tailscale address is set, a second listener on 127.0.0.1 only (3007)
-  answers paired devices behind `tailscale serve`, never Funnel or anything public. The same app authenticates every `/api` request by device
-  (cookie or bearer token, stored as a hash, revocable, 90-day idle expiry; over iroh a bearer token
-  only, bound to the phone's endpoint), checks same-origin for cookie-authenticated changes, allows
-  only the reading surface listed under [Phones](#phones-the-remote-listener-m6) (deny by default),
+  open). No port listens for phones. The remote app authenticates every `/api` request by device
+  (a bearer token, stored as a hash, revocable, 90-day idle expiry, bound to the phone's endpoint),
+  allows only the reading surface listed under [Phones](#phones-the-remote-app-m6) (deny by default),
   answers a missing credential with 401 `unauthorized`, and sends no absolute path to a device. Device
   management and app settings exist on the main listener only.
 - The server sends no CORS headers.
@@ -581,9 +561,7 @@ name or a title …"). A focused run from a phone counts toward its daily limit 
 - Remote images are not fetched unless allowed. While remote access is on, the iroh endpoint talks to
   its relay and to n0's discovery services, or, when `remote.relay` is set, to that one host only
   (with `remote.relayToken` as its bearer token). Otherwise the
-  server makes no other network calls. (To suggest the phone's address it runs `tailscale status
-  --json`, a local command that asks the Tailscale daemon on this computer; it opens no connection
-  itself.)
+  server makes no other network calls.
 
 ## CLI
 

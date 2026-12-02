@@ -525,6 +525,10 @@ export function createMockApi(options: MockApiOptions = {}): PagerApi {
       );
     },
 
+    async revealPath() {
+      throw new ApiError(ErrorCodes.unsupported, "Showing files on disk needs the backend.");
+    },
+
     async uploadFile(file, dir = "") {
       const jobId = `job-${++jobCounter}`;
       const format = formatFromName(file.name);

@@ -29,7 +29,7 @@ import { Claim, LinkClaim, RunProgress, SpoilerFold } from "./parts";
 import { closeCard, revealInPanel, setPanelFocus, type ContextCardState } from "./store";
 
 /**
- * "Context for this": a card beside the selection, like a footnote (prompts/book-context.md, Phase 3,
+ * "Context for this": a card beside the selection, like a footnote (pager-notes/prompts/book-context.md, Phase 3,
  * Decision 11). The first tap never spends money: it shows a focused briefing already made, else what
  * the book's own briefing says about the name, else an offer to make one. "Open in Context" opens the
  * tool panel on the same thing, in full. Closes on a tap outside, ✕, Esc, a page turn or a scroll.

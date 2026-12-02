@@ -1,5 +1,5 @@
 //! The live stream: replays from Last-Event-ID, then follows the journal. A device's stream ends the
-//! moment it is revoked, or when the remote listener stops.
+//! moment it is revoked, or when remote access stops.
 
 use super::DeviceCtx;
 use crate::app::App;

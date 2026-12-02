@@ -12,6 +12,13 @@ final class Browser: NSObject, ObservableObject {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default() // the page's settings live in localStorage
         config.preferences.isElementFullscreenEnabled = true
+        // The page is told it is in the Mac app before it paints, so it can keep clear of the
+        // traffic lights that float over it (the window has no title bar, PagerMacApp.swift).
+        config.userContentController.addUserScript(WKUserScript(
+            source: "document.documentElement.dataset.shell = 'mac';",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         webView.allowsBackForwardNavigationGestures = true

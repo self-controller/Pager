@@ -128,7 +128,6 @@ final class ServerController: ObservableObject {
         p.executableURL = exe
         var env = ProcessInfo.processInfo.environment
         env["PAGER_PORT"] = String(port)
-        env["PAGER_REMOTE_PORT"] = String(port + 1)
         env["PAGER_DATA_DIR"] = dataDir.path
         env["PAGER_READS_DIR"] = readsDir.path
         env.removeValue(forKey: "PAGER_BACKGROUND") // the app's service lives as long as the app

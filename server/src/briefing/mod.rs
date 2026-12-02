@@ -1,4 +1,4 @@
-//! Context: a sourced background briefing for the open book (prompts/book-context.md).
+//! Context: a sourced background briefing for the open book (pager-notes/prompts/book-context.md).
 //!
 //! The pipeline (run.rs): extract on the computer → seed lookups → research with the model and web
 //! search → a deterministic verifier → a stored briefing. Runs live on the server, survive a closed

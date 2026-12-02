@@ -41,7 +41,7 @@ impl S {
 
 async fn setup_with(clock: Option<Clock>, file: Option<PathBuf>) -> S {
     let t = match clock {
-        Some(c) => make_app_with(c, None, None),
+        Some(c) => make_app_with(c, None),
         None => make_app(),
     };
     let file = file.unwrap_or_else(|| temp_dir("pager-keep-").join("notes.md"));

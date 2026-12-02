@@ -215,6 +215,7 @@ export function createHttpApi(base = "/api", fetchImpl: typeof fetch = fetch.bin
       form.append("file", file, file.name);
       return request<IngestJob>(`/uploads${dir ? `?dir=${enc(dir)}` : ""}`, { method: "POST", body: form });
     },
+    revealPath: (path) => request<void>(`/files/reveal`, json("POST", { path })),
     getJob: (id) => request<IngestJob>(`/jobs/${enc(id)}`),
     searchDocuments: (q) => request<DocumentSearchResult[]>(`/search/documents?q=${enc(q)}`),
     listAnnotations: (docId) => request<Annotation[]>(`/documents/${enc(docId)}/annotations`),

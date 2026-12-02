@@ -1,14 +1,11 @@
-//! The remote listener's app (PAGER_REMOTE_PORT, 127.0.0.1 only, behind `tailscale serve`). Every
-//! /api request needs a paired, unrevoked, unexpired device, except health and pairing. Routes are
-//! denied by default; REMOTE_ALLOW opens the reading surface of the shared router. The built web
-//! app is served too, unauthenticated: the shell holds no user data.
-//!
-//! The same app answers phones over iroh: the bridge (`remote::bridge`) calls it in this process
-//! with a `Peer` extension naming the phone's endpoint. On that path the only credential is a bearer
-//! token, good only from the endpoint it was paired from; cookies, CSRF and the origin check belong
-//! to the Tailscale path alone.
+//! The remote app: what a paired phone reaches over iroh. The bridge (`remote::bridge`) calls it in
+//! this process with a `Peer` extension naming the phone's endpoint, which no header can forge; a
+//! request without one is refused. Every /api request needs a paired, unrevoked, unexpired device,
+//! except health and pairing. The only credential is a bearer token, good only from the endpoint it
+//! was paired from. Routes are denied by default; REMOTE_ALLOW opens the reading surface of the
+//! shared router. The phone app carries its own copy of the web app, so nothing else is served.
 
-use super::{api, created, json_object, ok, static_files, DeviceCtx, Peer};
+use super::{api, created, json_object, ok, DeviceCtx, Peer};
 use crate::app::App;
 use crate::config::{API_VERSION, VERSION};
 use crate::errors::AppError;
@@ -16,16 +13,13 @@ use crate::model::{Health, HealthRemote, PairPollResult, RemoteDevice};
 use crate::Result;
 use axum::body::Bytes;
 use axum::extract::{Extension, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use regex::Regex;
 use std::sync::{Arc, OnceLock};
-
-pub const DEVICE_COOKIE: &str = "pager_device";
-const COOKIE_MAX_AGE: u64 = 90 * 24 * 60 * 60;
 
 /// Everything a paired device may call, as the shared router registers it (paths inside /api).
 /// Anything else is refused with 403 before its handler runs. A test checks every registered route
@@ -97,6 +91,7 @@ pub const REMOTE_DENY: &[&str] = &[
     "POST /files/move",
     "DELETE /files",
     "POST /files/import",
+    "POST /files/reveal",
     "GET /jobs/:id",
     "DELETE /documents/:id",
     "POST /documents/:id/reload",
@@ -148,93 +143,44 @@ fn is_api_path(p: &str) -> bool {
     p == "/api" || p.starts_with("/api/")
 }
 
-fn mutating(method: &str) -> bool {
-    !matches!(method, "GET" | "HEAD" | "OPTIONS")
+/// Informational only (shown on the desktop): where the connection came from (`ip:port`, or "relay").
+fn client_ip(peer: &Peer) -> Option<String> {
+    Some(peer.addr.clone())
 }
 
-/// Informational only (shown on the desktop): over iroh, where the connection came from (`ip:port`,
-/// or "relay"); over Tailscale, the address tailscale serve says it forwarded for.
-fn client_ip(headers: &HeaderMap, peer: Option<&Peer>) -> Option<String> {
-    if let Some(p) = peer {
-        return Some(p.addr.clone());
-    }
-    let first = headers.get("x-forwarded-for")?.to_str().ok()?.split(',').next()?.trim();
-    if first.is_empty() {
-        None
-    } else {
-        Some(first.chars().take(64).collect())
-    }
-}
-
-fn cookie_header(token: &str) -> HeaderValue {
-    HeaderValue::from_str(&format!("{DEVICE_COOKIE}={token}; Max-Age={COOKIE_MAX_AGE}; Path=/; HttpOnly; Secure; SameSite=Strict")).unwrap()
-}
-
-enum By {
-    Bearer,
-    Cookie,
-}
-
-/// The credential a request carries. An Authorization header wins over the cookie; over iroh it is
-/// the only credential (no browser, so no cookie).
-fn credential(headers: &HeaderMap, peer: Option<&Peer>) -> Option<(String, By)> {
-    if let Some(auth) = headers.get(header::AUTHORIZATION) {
-        let auth = auth.to_str().ok()?;
-        let rest = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))?;
-        let token = rest.trim();
-        if token.is_empty() || token.contains(char::is_whitespace) {
-            return None;
-        }
-        return Some((token.to_string(), By::Bearer));
-    }
-    if peer.is_some() {
+/// The bearer token a request carries.
+fn credential(headers: &HeaderMap) -> Option<String> {
+    let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let rest = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))?;
+    let token = rest.trim();
+    if token.is_empty() || token.contains(char::is_whitespace) {
         return None;
     }
-    let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
-    for part in cookies.split(';') {
-        let part = part.trim();
-        if let Some(v) = part.strip_prefix(&format!("{DEVICE_COOKIE}=")) {
-            if !v.is_empty() {
-                return Some((v.to_string(), By::Cookie));
-            }
-        }
-    }
-    None
+    Some(token.to_string())
 }
 
-fn origin(app: &App) -> Option<String> {
-    app.lock().app_settings().remote.origin
+fn no_peer() -> AppError {
+    AppError::new(403, "forbidden", "Pager answers phones over iroh only.")
 }
 
-/// Pairing carries no ambient credential, but a page on another site shouldn't spend the window's attempts.
-fn from_this_app(app: &App, headers: &HeaderMap) -> Result<()> {
-    let site = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok());
-    let from = headers.get("origin").and_then(|v| v.to_str().ok());
-    if site.map(|s| s != "same-origin" && s != "none").unwrap_or(false) || from.map(|f| Some(f.to_string()) != origin(app)).unwrap_or(false) {
-        return Err(AppError::new(403, "forbidden", "Pair from the Pager app itself."));
-    }
-    Ok(())
-}
-
-async fn health(State(app): State<Arc<App>>, headers: HeaderMap, peer: Option<Extension<Peer>>) -> Response {
-    let peer = peer.map(|p| p.0);
-    let cred = credential(&headers, peer.as_ref());
-    let ip = client_ip(&headers, peer.as_ref());
-    let peer_id = peer.as_ref().map(|p| p.endpoint_id.clone());
-    let device = match cred {
-        Some((token, _)) => app.run(move |c| c.device_authenticate(&token, ip.as_deref(), peer_id.as_deref())).await.ok().flatten(),
+async fn health(State(app): State<Arc<App>>, headers: HeaderMap, peer: Option<Extension<Peer>>) -> Result<Response> {
+    let peer = peer.map(|p| p.0).ok_or_else(no_peer)?;
+    let ip = client_ip(&peer);
+    let peer_id = peer.endpoint_id.clone();
+    let device = match credential(&headers) {
+        Some(token) => app.run(move |c| c.device_authenticate(&token, ip.as_deref(), &peer_id)).await.ok().flatten(),
         None => None,
     };
-    // Over iroh, health also names this computer's ID and the relay carrying it, so the phone can
-    // refresh its ticket; a paired phone also gets your relay's token, in case it changed.
-    let iroh = if peer.is_some() { app.iroh.info() } else { None };
-    let relay_token = if peer.is_some() && device.is_some() { app.iroh.relay_token() } else { None };
+    // Health also names this computer's ID and the relay carrying it, so the phone can refresh its
+    // ticket; a paired phone also gets your relay's token, in case it changed.
+    let iroh = app.iroh.info();
+    let relay_token = if device.is_some() { app.iroh.relay_token() } else { None };
     let remote = if device.is_none() && iroh.is_none() {
         None
     } else {
-        Some(HealthRemote { device: device.map(|d| RemoteDevice { id: d.id, name: d.name }), suggested_origin: None, endpoint_id: iroh.as_ref().map(|i| i.endpoint_id.clone()), relay: iroh.and_then(|i| i.relay), relay_token })
+        Some(HealthRemote { device: device.map(|d| RemoteDevice { id: d.id, name: d.name }), endpoint_id: iroh.as_ref().map(|i| i.endpoint_id.clone()), relay: iroh.and_then(|i| i.relay), relay_token })
     };
-    ok(Health {
+    Ok(ok(Health {
         app: "pager".into(),
         api_version: API_VERSION,
         version: VERSION.into(),
@@ -244,42 +190,32 @@ async fn health(State(app): State<Arc<App>>, headers: HeaderMap, peer: Option<Ex
         reads_dir: None,
         started_at: None,
         remote: Some(remote),
-    })
+    }))
 }
 
-async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, peer: Option<Extension<Peer>>, body: Bytes) -> Result<Response> {
-    let peer = peer.map(|p| p.0);
-    if peer.is_none() {
-        from_this_app(&app, &headers)?;
-    }
+async fn pair(State(app): State<Arc<App>>, peer: Option<Extension<Peer>>, body: Bytes) -> Result<Response> {
+    let peer = peer.map(|p| p.0).ok_or_else(no_peer)?;
     let b = json_object(&body)?;
-    let ip = client_ip(&headers, peer.as_ref());
+    let ip = client_ip(&peer);
     // The phone's endpoint is recorded with the request and written to the device on approval.
-    let endpoint_id = peer.map(|p| p.endpoint_id);
-    let r = app.run(move |c| c.pairing.request(&b, ip.as_deref(), endpoint_id.as_deref())).await?;
+    let endpoint_id = peer.endpoint_id;
+    let r = app.run(move |c| c.pairing.request(&b, ip.as_deref(), &endpoint_id)).await?;
     Ok(created(r))
 }
 
-async fn pair_poll(State(app): State<Arc<App>>, headers: HeaderMap, peer: Option<Extension<Peer>>, body: Bytes) -> Result<Response> {
+async fn pair_poll(State(app): State<Arc<App>>, peer: Option<Extension<Peer>>, body: Bytes) -> Result<Response> {
     if peer.is_none() {
-        from_this_app(&app, &headers)?;
+        return Err(no_peer());
     }
     let b = json_object(&body)?;
     let r = app.run(move |c| c.pairing.poll(&b)).await?;
     match r {
         PairPollResult::Pending { .. } => Ok((StatusCode::ACCEPTED, axum::Json(r)).into_response()),
-        PairPollResult::Done { token, device } => {
-            let mut res = ok(PairPollResult::Done { token: token.clone(), device });
-            // The web app keeps the cookie (EventSource and <img> can't send headers); a phone app keeps the token.
-            if peer.is_none() {
-                res.headers_mut().insert(header::SET_COOKIE, cookie_header(&token));
-            }
-            Ok(res)
-        }
+        PairPollResult::Done { .. } => Ok(ok(r)),
     }
 }
 
-/// Device authentication, CSRF for cookie-authenticated changes, and the allowlist.
+/// Device authentication and the allowlist.
 async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     app.touch();
     let path = req.uri().path().to_string();
@@ -291,48 +227,23 @@ async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) -> Response
     if public {
         return next.run(req).await;
     }
-    let peer = req.extensions().get::<Peer>().cloned();
-    let cred = credential(req.headers(), peer.as_ref());
-    let ip = client_ip(req.headers(), peer.as_ref());
-    let peer_id = peer.as_ref().map(|p| p.endpoint_id.clone());
-    let device = match &cred {
-        Some((token, _)) => {
-            let t = token.clone();
-            app.run(move |c| c.device_authenticate(&t, ip.as_deref(), peer_id.as_deref())).await.ok().flatten()
-        }
+    let Some(peer) = req.extensions().get::<Peer>().cloned() else {
+        return no_peer().into_response();
+    };
+    let ip = client_ip(&peer);
+    let device = match credential(req.headers()) {
+        Some(token) => app.run(move |c| c.device_authenticate(&token, ip.as_deref(), &peer.endpoint_id)).await.ok().flatten(),
         None => None,
     };
-    let (Some((token, by)), Some(device)) = (cred, device) else {
+    let Some(device) = device else {
         return AppError::new(401, "unauthorized", "Pair this phone with Pager to read your library.").into_response();
     };
-    let mut renew = false;
-    if let By::Cookie = by {
-        // A bearer token is never sent by a browser on its own, so only the cookie needs this.
-        if mutating(&method) {
-            let site = req.headers().get("sec-fetch-site").and_then(|v| v.to_str().ok());
-            let same_origin = match site {
-                Some(s) => s == "same-origin",
-                None => {
-                    let o = origin(&app);
-                    o.is_some() && req.headers().get("origin").and_then(|v| v.to_str().ok()).map(|f| Some(f.to_string()) == o).unwrap_or(false)
-                }
-            };
-            if !same_origin {
-                return AppError::new(403, "forbidden", "Changes can only come from Pager itself.").into_response();
-            }
-        }
-        renew = true;
-    }
     if !remote_allows(&method, &path[4..]) {
         return AppError::new(403, "forbidden", "That isn't available from a phone.").into_response();
     }
     let mut req = req;
     req.extensions_mut().insert(DeviceCtx(device));
-    let mut res = next.run(req).await;
-    if renew {
-        res.headers_mut().insert(header::SET_COOKIE, cookie_header(&token));
-    }
-    res
+    next.run(req).await
 }
 
 async fn redact(res: Response) -> Response {
@@ -341,11 +252,8 @@ async fn redact(res: Response) -> Response {
 
 pub fn remote_app(app: &Arc<App>) -> Router {
     let shared = api(app, true).router.route("/health", get(health)).route("/pair", post(pair)).route("/pair/poll", post(pair_poll));
-    let mut r = Router::new().nest("/api", shared);
-    if let Some(dir) = &app.web_dir {
-        r = r.fallback(static_files::fallback(dir.clone()));
-    } else {
-        r = r.fallback(|| async { (StatusCode::NOT_FOUND, "Not found") });
-    }
-    r.layer(middleware::from_fn_with_state(app.clone(), gate)).layer(middleware::map_response(redact)).layer(middleware::map_response(super::errors::json_413)).with_state(app.clone())
+    Router::new()
+        .nest("/api", shared)
+        .fallback(|| async { (StatusCode::NOT_FOUND, "Not found") })
+        .layer(middleware::from_fn_with_state(app.clone(), gate)).layer(middleware::map_response(redact)).layer(middleware::map_response(super::errors::json_413)).with_state(app.clone())
 }

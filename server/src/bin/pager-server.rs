@@ -3,8 +3,7 @@
 use pager_server::app::AppOptions;
 use pager_server::briefing::secrets::{load_api_key, secrets_path, KeySource, KEY_VAR};
 use pager_server::briefing::transport::LiveTransport;
-use pager_server::config::{default_data_dir, default_port, default_reads_dir, default_remote_port, web_dir};
-use pager_server::devices::tailnet::system_origin;
+use pager_server::config::{default_data_dir, default_port, default_reads_dir, web_dir};
 use pager_server::server::{start, StartOptions};
 
 #[tokio::main]
@@ -15,10 +14,9 @@ async fn main() {
     let mut app = AppOptions::new(data_dir.clone());
     app.reads_dir = Some(reads_dir.clone());
     app.port = port;
-    app.remote_port = default_remote_port();
     app.web = web_dir();
     app.welcome = true;
-    app.suggest_origin = Some(system_origin());
+    app.reveal = true;
     // Context: the API key (environment, else ~/.config/pager/secrets.env) and outbound HTTPS.
     let loaded = load_api_key(std::env::var(KEY_VAR).ok().as_deref(), &secrets_path());
     if let Some(w) = &loaded.warning {

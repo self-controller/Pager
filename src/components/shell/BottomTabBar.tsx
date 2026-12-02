@@ -46,7 +46,6 @@ function GlassTabBar() {
             <Link
               key={item.to}
               to={target(item)}
-              viewTransition // the tabs' faint crossfade (globals.css)
               aria-label={item.label}
               aria-current={on ? "page" : undefined}
               // The Book tab on an open book: already there, so the reader isn't sent anywhere.

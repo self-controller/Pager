@@ -1,5 +1,5 @@
 /**
- * Context: a sourced background briefing for a book (prompts/book-context.md, API.md "Context").
+ * Context: a sourced background briefing for a book (pager-notes/prompts/book-context.md, API.md "Context").
  * The same shape as server/src/briefing/schema.rs (version 3; version 2 had no entity `role`). Every
  * claim carries 1–3 citations the server checked: a page whose quote was found on it, or a catalogue
  * record that resolved.

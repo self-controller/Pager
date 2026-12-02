@@ -207,15 +207,13 @@ export interface Health {
   /** Added: the folder the library lives in. */
   readsDir?: string;
   /**
-   * Added. On the remote listener: the paired device asking (null when the request carries no valid
-   * credential); over iroh also this computer's endpoint ID and the relay carrying it, so the phone
-   * can refresh its ticket. On the local listener: the tailnet origin to suggest (from `tailscale
-   * status`) and, while iroh is on, this computer's ID and relay. A UI is in remote mode when
+   * Added. Over iroh: the paired device asking (absent when the request carries no valid credential),
+   * this computer's endpoint ID and the relay carrying it, so the phone can refresh its ticket. On
+   * the local listener, while iroh is on: this computer's ID and relay. A UI is in remote mode when
    * `remote.device` is set.
    */
   remote?: {
     device?: { id: string; name: string };
-    suggestedOrigin?: string;
     endpointId?: string;
     relay?: string;
     /** Over iroh, to a paired phone only: your own relay's token, so the phone picks up a new one. */
@@ -223,7 +221,7 @@ export interface Health {
   } | null;
 }
 
-// ---- Paired devices (the remote listener) ----
+// ---- Paired devices (phones over iroh) ----
 
 export type DeviceStatus = "active" | "revoked" | "expired";
 
@@ -233,21 +231,16 @@ export interface DeviceView {
   createdAt: string;
   lastSeenAt: string;
   lastIp: string | null;
-  /** The phone's iroh endpoint ID when it paired over iroh; null when it paired over Tailscale. */
+  /** The phone's iroh endpoint ID (null only on old devices, all revoked). */
   endpointId: string | null;
   status: DeviceStatus;
 }
 
-/**
- * POST /api/devices/pairing (local listener): the code and the links to show on the desktop. At least
- * one link is present; the QR code carries `appUrl` when there is one.
- */
+/** POST /api/devices/pairing (local listener): the code and the link the QR code carries. */
 export interface PairingWindow {
   /** XXXX-XXXX. */
   code: string;
-  /** `${app.remote.origin}/pair#code=XXXX-XXXX` for the Home Screen app, present while a Tailscale address is set. */
-  url?: string;
-  /** `pager://pair?v=1&t=<ticket>&code=XXXX-XXXX` for the phone app, present while iroh is on. */
+  /** `pager://pair?v=1&t=<ticket>&code=XXXX-XXXX[&rt=<relay token>]` for the phone app. */
   appUrl?: string;
   expiresAt: string;
 }
@@ -256,23 +249,22 @@ export interface PairingWindow {
 export interface PairingState {
   open: boolean;
   code?: string;
-  url?: string;
   appUrl?: string;
   expiresAt?: string;
   /** Wrong codes typed into this window so far (it closes at 5). */
   attempts: number;
-  /** A phone waiting for the desktop to allow or deny it; `endpointId` when it asked over iroh. */
+  /** A phone waiting for the desktop to allow or deny it, and the iroh endpoint it asked from. */
   pending: { requestId: string; name: string; ip: string | null; at: string; endpointId?: string } | null;
 }
 
-/** POST /api/pair (remote listener). */
+/** POST /api/pair (over iroh). */
 export interface PairRequestResult {
   requestId: string;
   pollSecret: string;
 }
 
 /**
- * POST /api/pair/poll (remote listener): 202 while pending, then 200 once with the credential. The
+ * POST /api/pair/poll (over iroh): 202 while pending, then 200 once with the credential. The
  * iPhone app keeps `token` in its Keychain and takes it out before the page sees the answer, so the
  * page knows it is paired by `device`.
  */

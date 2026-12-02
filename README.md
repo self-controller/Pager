@@ -75,7 +75,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run build`, `npm run format
 | Highlights and notes: selection bar, painting, popover, Undo toast | `src/components/reader/useReaderAnnotations.ts`, `useHighlightPainting.ts`, `AnnotationPopover.tsx`, `SelectionMenu.tsx` |
 | Live reload from the backend's stream | `useLiveUpdates` / `applyServerEvent` in `src/api/hooks.ts`, `followStream` in `src/api/http.ts` |
 | API contract, HTTP client, mock adapter, React Query hooks | `src/api/`, [CONTRACT.md](CONTRACT.md) |
-| Phones: Settings → Phone (remote access, your own relay, pairing dialog with QR code, paired phones), the `/pair` page, the Home Screen manifest and icons; the iPhone app | `src/components/settings/`, `src/pages/PairPage.tsx`, `public/`, `ios/`, `relay/`, [docs/iphone.md](docs/iphone.md) |
+| Phones: Settings → Phone (remote access, your own relay, pairing dialog with QR code, paired phones), the `/pair` page; the iPhone app | `src/components/settings/`, `src/pages/PairPage.tsx`, `public/`, `ios/`, `relay/`, [docs/iphone.md](docs/iphone.md) |
 | Mac app: a window around the UI, the backend bundled inside | `macos/`, [macos/README.md](macos/README.md) |
 | Smart-tools seam | `src/tools/` |
 
@@ -116,9 +116,9 @@ registerTool({
 
 Pager can be read from your iPhone anywhere: off by default, paired phones only, approved on this
 computer. The phone reaches it over iroh, with the Pager app in `ios/` (written, not yet run on a
-phone; [ios/README.md](ios/README.md)), or over Tailscale as a Home Screen app. Setup:
-[docs/iphone.md](docs/iphone.md); your own relay: [docs/relay.md](docs/relay.md). How it is secured:
-API.md, "Phones: the remote listener" and "Phones over iroh".
+phone; [ios/README.md](ios/README.md)). Setup: [docs/iphone.md](docs/iphone.md); your own relay:
+[docs/relay.md](docs/relay.md). How it is secured: API.md, "Phones: the remote app" and "Phones
+over iroh".
 
 ## Stubbed or not built yet
 
@@ -136,7 +136,7 @@ API.md, "Phones: the remote listener" and "Phones over iroh".
   tag rules; pairing and device calls). `cd server && cargo test` passes 113 (parsers incl. the
   Gutenberg golden hashes shared with the TypeScript parser, the reads folder, identity and moves,
   the watcher, re-anchoring incl. a randomised edit check, annotations, search, mirror, export and
-  import, sessions, merging, the CLI, and the phones' listener: credentials, pairing, CSRF, the
+  import, sessions, merging, the CLI, and the phones' remote app: credentials, pairing, the
   allowlist, no paths leaving it, progress conflicts, the sync manifest, phones over iroh).
 - Run side by side with the earlier TypeScript server (deleted 2026-10-28) on copies of `reads/`, the Rust backend answered
   alike for the library list, the tree, every section of the three EPUBs and two Markdown files,
@@ -148,7 +148,7 @@ API.md, "Phones: the remote listener" and "Phones over iroh".
   passages; the title page; page turns; the last page of a chapter into the next and back; progress
   saved as a page and a block point; a highlight that stays painted after turning away and back; the
   tool panel; dark mode; the phone layout with a swipe. Preview mode: the pretend folder, reading,
-  search and creating a file. Phones: at 390×844 on the remote listener, unpaired → `/pair` → code →
+  search and creating a file. Phones (before the iPhone app, over the since-removed Tailscale path): at 390×844, unpaired → `/pair` → code →
   approved on the desktop → library (Open is the only item action) → read → highlight (it shows on the
   desktop) → Settings names the device → revoked on the desktop → back to `/pair`; on the desktop,
   Settings → Phone: the switch starts and stops the listener, the QR dialog, Allow, rename, revoke, remove.

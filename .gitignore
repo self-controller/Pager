@@ -11,7 +11,7 @@ reads/
 swiftly-x86_64.tar.gz
 .swift-version
 
-# context-live output (prompts/book-context.md)
+# context-live output (pager-notes/prompts/book-context.md)
 /context-*.json
 /server/context-*.json
 

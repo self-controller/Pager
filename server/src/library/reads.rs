@@ -378,6 +378,12 @@ impl Core {
         Ok(out)
     }
 
+    /// The absolute path of a file or folder in the reads folder, to show in the system file manager.
+    pub fn reveal_target(&mut self, rel: Option<&Value>) -> Result<PathBuf> {
+        self.reads_source()?;
+        Ok(self.resolve(rel, true)?.abs)
+    }
+
     /// Move a file or folder into the trash and take its documents out of the library.
     pub fn remove_entry(&mut self, rel: Option<&Value>) -> Result<()> {
         self.reads_source()?;

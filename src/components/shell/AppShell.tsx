@@ -16,7 +16,7 @@ export function AppShell() {
   useTabWarmth();
   // In the iPhone app the tab bar is the system's, at every width.
   useNativeTabs();
-  // Opening a book slides and a tab crossfades: the mark that tells them apart comes off here.
+  // Opening a book slides and anything else cuts: the mark that says which comes off here.
   usePageTransitionMark();
   const native = isNativeApp();
   return (

@@ -290,7 +290,7 @@ and of anything that looks wrong:
 - open a book from Highlights: Book is selected. Highlights: its list, where you left it. Book: the
   book reopens at your place, with its bar showing. Tapping Book in the book does nothing;
 - five tabs fit, with labels: Library, Book, Highlights, Assistant, Settings; no "More";
-- switching tabs crossfades for 100 ms (iOS 18 and later; a cut on 17.5);
+- switching tabs is a cut: nothing on screen dims or flickers, the bar and the headers included;
 - tap the current tab: its top page. Tap again: it scrolls to the top;
 - in a book, Pages: a centre tap hides and shows the bar, and the page and its text don't move or
   repaginate. Scroll: the bar follows the scroll, with the footer riding down with it;
@@ -307,7 +307,7 @@ and of anything that looks wrong:
 1. Diagnostics → Layout shows **Built for SDK 27.2**.
 2. Library: a floating glass capsule; the list blurs through it while scrolling; the selection bubble
    animates between tabs; the current tab is black (light) or white (dark).
-3. Highlights → Library: a short crossfade, with no flash of the wrong scroll.
+3. Highlights → Library: a cut, with no flicker and no flash of the wrong scroll.
 4. A book: Contents rises from the bottom with the dimmed strip above it. Drag the list starting on a
    chapter row: no jump. A tap jumps to the chapter. A swipe down on the grip closes it. The bar is
    gone while it's open and slides back when it closes.

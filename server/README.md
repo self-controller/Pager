@@ -50,7 +50,6 @@ pager --status | --stop | --no-open | --port 4000
 | `PAGER_DATA_DIR` | data folder (default `$XDG_DATA_HOME/pager`, i.e. `~/.local/share/pager`) |
 | `PAGER_READS_DIR` | the library folder (default `<repository>/reads`) |
 | `PAGER_PORT` | port (default 3006) |
-| `PAGER_REMOTE_PORT` | the remote listener for phones over Tailscale (default 3007, on 127.0.0.1 only; listening only while `app.remote.enabled` is on and `app.remote.origin` is set) |
 | `PAGER_WEB_DIR` | where the built UI is (default `../dist`, served when it has an `index.html`) |
 | `PAGER_BACKGROUND=1` | stop after six idle hours (set by the `pager` command) |
 
@@ -227,7 +226,7 @@ With no key, Context says so and makes no calls.
   short briefing on how it bears on the book, cached separately.
   `--prompt-dir DIR` and `--draft FILE` test the prompt without the API: the first writes what the
   model would get, the second runs a draft written elsewhere (by a Claude Code agent) through the
-  real verifier (prompts/book-context.md, "Testing with Claude Code agents").
+  real verifier (pager-notes/prompts/book-context.md, "Testing with Claude Code agents").
 - **Phones:** a paired phone can open briefings and start new ones. A new briefing or a Refresh from a
   phone spends this computer's key, so each phone gets `context.phoneDailyLimit` of them (an app
   setting, default 10, Settings → Context) in a rolling 24 hours; past that the server answers 429
@@ -252,18 +251,13 @@ With no key, Context says so and makes no calls.
 - Images are served `nosniff` and sandboxed by CSP.
 - The only network access is a remote image, and only when the UI chooses to load it, iroh
   while remote access is on, a Context briefing when the reader asks for one (below), and the
-  pictures and Wikipedia intros for a briefing's map when one is shown (Wikimedia, free, cached). (Settings → Phone may run `tailscale status --json`, a local command,
-  to suggest the phone's address.)
+  pictures and Wikipedia intros for a briefing's map when one is shown (Wikimedia, free, cached).
 - **Phones** (off by default; setup in [`../docs/iphone.md`](../docs/iphone.md)). Turning on
-  `app.remote` starts an iroh endpoint, plus a second listener on 127.0.0.1:3007 for `tailscale
-  serve` while `app.remote.origin` (the Tailscale address, optional) is set; turning it off stops
-  them, without a restart. Both run their own router (`src/http/remote.rs`)
-  in front of the same API:
-  - every `/api` request needs a paired device: a 256-bit token, as an `HttpOnly; Secure;
-    SameSite=Strict` cookie or a bearer header, stored as a sha256, refused once revoked or after 90
-    idle days (401 `unauthorized`); over iroh the bearer header is the only credential, and the
-    token is bound to the phone's endpoint;
-  - cookie-authenticated changes must prove same origin (`Sec-Fetch-Site` or `Origin` = `app.remote.origin`);
+  `app.remote` starts an iroh endpoint; turning it off stops it, without a restart. No port listens
+  for phones: the iroh bridge hands each request to the remote app (`src/http/remote.rs`), its own
+  router in front of the same API, and the remote app refuses anything that didn't come that way:
+  - every `/api` request needs a paired device: a 256-bit bearer token, stored as a sha256, bound to
+    the phone's endpoint, refused once revoked or after 90 idle days (401 `unauthorized`);
   - routes are denied by default; `REMOTE_ALLOW` opens reading, progress, highlights, tool records,
     search, reading settings, the stream, images, the tree and the sync manifest, and a test fails if
     a new route is on neither `REMOTE_ALLOW` nor `REMOTE_DENY`;
@@ -279,7 +273,7 @@ src/ingest/      detect, decode, html walker, markdown, text, htmldoc, epub, doc
 src/render/      blocks → section HTML
 src/anchoring/   normalise, selectors, matcher and approx (Myers search, locate), store, doctext
 src/library/     identity & revisions, assets, watcher, folders, reads (the library folder), jobs, merge, manifest
-src/devices/     paired devices (tokens, expiry, revocation), the pairing window, the tailnet name
+src/devices/     paired devices (tokens, expiry, revocation), the pairing window
 src/remote/      phones over iroh: the identity key, the pager/1 protocol, the endpoint, the bridge
                  into the remote app, and the client the tests and fake phone use
 src/annotations.rs src/records.rs src/settings.rs src/journal/ src/search.rs src/mirror/ src/export.rs src/sessions.rs
@@ -287,11 +281,11 @@ src/briefing/    Context: the key (secrets), outbound HTTP (transport), local ex
                  lookups, the prompt, the research loop with the model (run), the verifier, the cache,
                  the map's pictures and Wikipedia intros (media)
 src/http/        routes (library, files, remember, keep, system, sync, devices, context), the local-only guard,
-                 remote (the phones' listener and its allowlist), the live stream, static web serving
+                 remote (the phones' remote app and its allowlist), the live stream, static web serving
 src/cli.rs       the `pager` command (bin/pager)
 tests/           11 files, 113 tests (28 more are unit tests in src/): parsers (with the Gutenberg
                  golden hashes; files in tests/fixtures), the reads folder, the watcher, re-anchoring,
-                 the remote listener's allowlist, no-paths and pairing, phones over iroh, sync, and
+                 the remote app's allowlist, no-paths and pairing, phones over iroh, sync, and
                  Context against a fake transport (tests/fixtures/context)
 ```
 

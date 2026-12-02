@@ -257,6 +257,21 @@ async fn copies_files_and_folders_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reveals_files_and_folders_inside_the_library_only() {
+    let t = make_app();
+    seed(&t);
+    for path in ["", "Novels", "Novels/jane-eyre.txt", "Novels/Brontë/"] {
+        let res = t.json("POST", "/api/files/reveal", Some(json!({ "path": path }))).await;
+        assert_eq!((path, res.status), (path, 204), "{}", res.text);
+    }
+    assert_eq!(t.json("POST", "/api/files/reveal", Some(json!({}))).await.status, 204);
+    assert_eq!(t.json("POST", "/api/files/reveal", Some(json!({ "path": "Novels/missing.md" }))).await.status, 404);
+    assert_eq!(t.json("POST", "/api/files/reveal", Some(json!({ "path": "../" }))).await.status, 400);
+    assert_eq!(t.json("POST", "/api/files/reveal", Some(json!({ "path": ".hidden/secret.md" }))).await.status, 400);
+    assert_eq!(t.json("POST", "/api/files/reveal", Some(json!({ "path": 3 }))).await.status, 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn searches_every_file_grouped_by_document() {
     let t = make_app();
     seed(&t);

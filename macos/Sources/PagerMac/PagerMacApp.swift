@@ -11,6 +11,9 @@ struct PagerMacApp: App {
                 .frame(minWidth: 480, minHeight: 400)
         }
         .defaultSize(width: 1100, height: 800)
+        // No title bar: the page runs to the window's top edge, under the traffic lights, and makes
+        // room for them itself (data-shell="mac", WebView.swift; --titlebar-lead, tokens.css).
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add to Library…") { app.chooseFilesToAdd() }
@@ -153,6 +156,8 @@ struct ContentView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        // Up into the hidden title bar's strip as well.
+        .ignoresSafeArea()
         .onChange(of: server.state) { _, state in
             if case .ready = state, let origin = server.origin { app.serverReady(origin: origin) }
         }

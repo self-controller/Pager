@@ -2,8 +2,6 @@ use std::path::{Path, PathBuf};
 
 pub const API_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 3006;
-/// The remote listener (paired phones, behind `tailscale serve`), when app.remote.enabled is on.
-pub const DEFAULT_REMOTE_PORT: u16 = 3007;
 pub const WEB_DEV_PORT: u16 = 5176;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -49,10 +47,6 @@ fn port_from(var: &str, default: u16) -> u16 {
 
 pub fn default_port() -> u16 {
     port_from("PAGER_PORT", DEFAULT_PORT)
-}
-
-pub fn default_remote_port() -> u16 {
-    port_from("PAGER_REMOTE_PORT", DEFAULT_REMOTE_PORT)
 }
 
 pub fn absolute(p: PathBuf) -> PathBuf {

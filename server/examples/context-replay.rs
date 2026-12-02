@@ -17,7 +17,7 @@ use pager_server::app::AppOptions;
 use pager_server::briefing::secrets::ApiKey;
 use pager_server::briefing::transport::{LiveTransport, OutError, OutRequest, OutResponse, Transport};
 use pager_server::briefing::API_URL;
-use pager_server::config::{default_data_dir, default_port, default_reads_dir, default_remote_port, web_dir};
+use pager_server::config::{default_data_dir, default_port, default_reads_dir, web_dir};
 use pager_server::server::{start, StartOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -92,7 +92,6 @@ async fn main() {
     let mut app = AppOptions::new(data_dir.clone());
     app.reads_dir = Some(reads_dir.clone());
     app.port = port;
-    app.remote_port = default_remote_port();
     app.web = web_dir();
     // A placeholder: the replay answers the API itself, so no key is read and none is sent.
     app.anthropic_key = ApiKey::new("replay-placeholder-not-a-key");

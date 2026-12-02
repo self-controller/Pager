@@ -13,11 +13,11 @@ function jsonResponse(status: number, body?: unknown): Response {
 describe("the phone and pairing calls", () => {
   it("calls the device, pairing and app-settings endpoints", async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
-      url === "/api/settings" || url === "/api/settings/app" ? jsonResponse(200, { app: { remote: { enabled: true, origin: "https://pc.ts.net" } } }) : jsonResponse(200, {}),
+      url === "/api/settings" || url === "/api/settings/app" ? jsonResponse(200, { app: { remote: { enabled: true, relay: null, relayToken: null } } }) : jsonResponse(200, {}),
     );
     const api = createHttpApi("/api", fetchMock as unknown as typeof fetch);
     await api.getHealth();
-    expect(await api.getAppSettings()).toEqual({ remote: { enabled: true, origin: "https://pc.ts.net" } });
+    expect(await api.getAppSettings()).toEqual({ remote: { enabled: true, relay: null, relayToken: null } });
     await api.updateAppSettings({ remote: { enabled: false } });
     await api.openPairing();
     await api.getPairing();

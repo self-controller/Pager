@@ -9,8 +9,8 @@ events, stream, block model) are documented in [API.md](API.md); everything ther
 
 - **Base path:** the UI only calls the relative path `/api`. In dev, Vite (port 5176) proxies `/api` to
   `VITE_API_URL` (the backend suggests `http://localhost:3006`), so CORS is never involved. In production
-  the backend serves the built `dist/` and `/api` from one origin (`npm run build`; a production build always uses `/api`). A phone
-  uses the same build from the remote listener's origin (API.md: Phones).
+  the backend serves the built `dist/` and `/api` from one origin (`npm run build`; a production build always uses `/api`). The
+  iPhone app bundles its own build and carries `/api` to the computer over iroh (API.md: Phones).
 - **JSON** request and response bodies; timestamps are ISO-8601 UTC strings.
 - **Errors:** `{ "error": { "code": string, "message": string } }`. `message` may be shown to the reader
   as-is, so write it as a calm sentence.
@@ -19,7 +19,7 @@ events, stream, block model) are documented in [API.md](API.md); everything ther
 |---|---|
 | `not_found` | "This isn't in your library" state; no retries. |
 | `unsupported` | Shown as an info note, not an error (e.g. a path the preview build can't read). No retries. |
-| `unauthorized` | Only from the remote listener (a phone not paired, revoked or expired). Any query or mutation failing with it sends the app to `/pair`; no retries. |
+| `unauthorized` | Only from the remote app (a phone not paired, revoked or expired). Any query or mutation failing with it sends the app to `/pair`; no retries. |
 | `gone` | Only while pairing: the pairing page explains it and offers Start again. |
 | `not_configured` | Context only: no API key on the computer. The tool shows its setup steps instead of an error; no retries. |
 | `limit_reached` | Context only, 429: a paired phone has started its `context.phoneDailyLimit` paid runs in the last 24 hours. The message is shown as is, as a calm note (not an error); briefings already made still open. |
@@ -46,7 +46,7 @@ events, stream, block model) are documented in [API.md](API.md); everything ther
 | `POST /uploads?dir=` | multipart, field `file` | 201 `IngestJob` | Written into `reads/<dir>/`. The UI does not set Content-Type (the browser adds the boundary). |
 | `GET /jobs/:id` | | `IngestJob` | The UI polls every second until `done` or `error`, then refetches the library. |
 | `GET /search/documents?q=` | | `DocumentSearchResult[]` | Title/author/file-name matches plus text hits, grouped per document; `[]` for an empty query. |
-| `GET /health` | | `Health` | `remote.device` set means the app runs on a paired phone (remote mode). `remote.suggestedOrigin` (computer only) is offered in Settings → Phone. |
+| `GET /health` | | `Health` | `remote.device` set means the app runs on a paired phone (remote mode). |
 | `GET /settings`, `PATCH /settings/app` | `AppSettingsPatch` | `SettingsResponse` | The UI reads and writes `app.remote` (Settings → Phone) and `app.context.phoneDailyLimit` (Settings → Context). Computer only. |
 | `GET /tools/context/status` | | `ContextStatus` | The Context panel: no key → setup steps; on a phone, `phone.left` for the Refresh dialog. |
 | `GET /tools/context/briefings/:docId?level=&focus=` | | `ContextState` | The briefing for the reader's level (`contextLevel`, a UI setting), and a run going, if any. With `focus`, the "Context for this" briefing on a selected name or work (the card beside the selection, and the panel's focus view); the card also reads the whole book's to find the name there for free. 400 `invalid_request` for a focus over 120 characters or with no letter. |
@@ -56,7 +56,7 @@ events, stream, block model) are documented in [API.md](API.md); everything ther
 | `GET /tools/context/media?ids=` | | `ContextMediaList` | The map's pictures (in the nodes from 420 px, the book with its own `coverUrl`) and the tapped node's card: the picture with its credit, and Wikipedia's intro labelled "From Wikipedia", apart from the checked claims. Asked once per briefing with its sorted Wikidata ids; on failure the map keeps its shapes, quietly. |
 | `POST /devices/pairing`, `GET /devices/pairing`, `POST /devices/pairing/approve`, `POST /devices/pairing/deny`, `DELETE /devices/pairing` | `{ requestId }` for approve and deny | `PairingWindow`, `PairingState`, `DeviceView` | The pairing dialog; it polls `GET` every 2 s while open, and cancels an open window when closed. Computer only. |
 | `GET /devices`, `PATCH /devices/:id`, `DELETE /devices/:id` | `{ name }` | `DeviceView[]`, `DeviceView`, 204 | The paired phones list: rename, Revoke (active), Remove (revoked or expired). Computer only. |
-| `POST /pair`, `POST /pair/poll` | `{ code, name }`, `{ requestId, pollSecret }` | `PairRequestResult`, then `{ status: "pending" }` (202) or `{ token, device }` | The phone's `/pair` page, every 2 s. The cookie that comes with the token is the credential; the page ignores the token in the body. Remote listener only. |
+| `POST /pair`, `POST /pair/poll` | `{ code, name }`, `{ requestId, pollSecret }` | `PairRequestResult`, then `{ status: "pending" }` (202) or `{ token, device }` | The phone's `/pair` page, every 2 s. The iPhone app takes the token out of the answer and keeps it; the page knows it is paired by `device`. Over iroh only. |
 
 **Paths** are relative to the reads folder, POSIX separators, no leading slash; `""` is the root. The
 server refuses `..`, hidden segments and anything that resolves outside the folder.
@@ -102,9 +102,7 @@ pairing phones.
 - **Pairing** is the `/pair` route, outside the app shell (no navigation). It reads `#code=` from the QR
   link or takes a typed code (formatted as `XXXX-XXXX`) and a device name ("iPhone"), posts it, shows
   "Waiting for approval on your computer…" and polls. On success it asks for persistent storage
-  (`navigator.storage.persist()`, result ignored) and reloads at `/`. When `navigator.standalone` is
-  false (Safari, not the Home Screen app) it says to add Pager to the Home Screen and pair from there,
-  since the installed app has its own cookies.
+  (`navigator.storage.persist()`, result ignored) and reloads at `/`.
 - **Remote mode** is `health.remote.device`. Until health answers, the file actions stay hidden. In
   remote mode the library has no Add a book, New file, New folder, Rename, Move or Delete (toolbar,
   context menus, the `⋯` menu, F2 and Delete keys, the empty folder's buttons) and no file drop;
@@ -152,10 +150,9 @@ pairing phones.
   - a server whose `apiVersion` differs from the UI's shows a full-screen "Update Pager" (naming
     which side is older) in place of the app. On the computer, Settings → Phone shows this
   computer's ID and relay from `health.remote` (polling health until both arrive, since iroh starts
-  just after remote access turns on), and each paired phone says "over iroh" when it is. Remote access
-  and **Pair a phone** need no address: the Tailscale address field is optional. The pairing dialog's
-  QR code carries `appUrl` (the `pager://pair` link) when there is one, else `url`, and shows `appUrl`
-  as selectable text too, for the fake phone. **Your own relay** (a disclosure, open while one is set)
+  just after remote access turns on). Remote access and **Pair a phone** need no address. The pairing
+  dialog's QR code carries `appUrl` (the `pager://pair` link), and shows it as selectable text too,
+  for the fake phone. **Your own relay** (a disclosure, open while one is set)
   takes the relay's address and its token (a password field, enabled once there is an address) and
   saves them together; an empty address goes back to n0's relays. Health is polled until it reports
   the relay that is set.

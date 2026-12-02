@@ -1,9 +1,10 @@
 import type { RefObject } from "react";
-import { ArrowDownUp, LayoutGrid, Rows3, Search, X } from "lucide-react";
+import { ArrowDownUp, FolderOpen, LayoutGrid, Rows3, Search, Upload, X } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
 import { SegmentedTabs } from "@/components/ui/SegmentedTabs";
 import { Select } from "@/components/ui/Select";
 import { cx } from "@/lib/cx";
+import { revealLabel } from "@/lib/fileManager";
 import type { LibraryMode, LibrarySort, LibraryView } from "@/state/settings";
 
 const SORTS: { value: LibrarySort; label: string }[] = [
@@ -29,10 +30,14 @@ interface Props {
   mode: LibraryMode;
   onMode: (mode: LibraryMode) => void;
   searchRef: RefObject<HTMLInputElement | null>;
+  /** Pick files to add to the folder being looked at. Left out where files can't change (a phone). */
+  onUpload?: () => void;
+  /** Show the folder being looked at in the computer's file manager. Left out without a backend or on a phone. */
+  onReveal?: () => void;
 }
 
-/** The search bar and the view toggle; under them, Recent | Folders and, in Folders, the order. */
-export function LibraryToolbar({ q, onQ, view, onView, sort, onSort, mode, onMode, searchRef }: Props) {
+/** The search bar, Upload and Show in Finder, and the view toggle; under them, Recent | Folders and, in Folders, the order. */
+export function LibraryToolbar({ q, onQ, view, onView, sort, onSort, mode, onMode, searchRef, onUpload, onReveal }: Props) {
   return (
     <div className="flex flex-col gap-2 px-3 pt-4 pb-3 max-md:px-4 max-md:pt-3">
       <div className="flex items-center gap-2">
@@ -65,6 +70,16 @@ export function LibraryToolbar({ q, onQ, view, onView, sort, onSort, mode, onMod
             />
           )}
         </label>
+        {(onUpload || onReveal) && (
+          <div
+            role="group"
+            aria-label="Files"
+            className="flex h-10 shrink-0 items-center rounded-sm p-0.5 shadow-[inset_0_0_0_1px_var(--detail)]"
+          >
+            {onUpload && <IconButton icon={Upload} label="Upload files" size="sm" variant="tertiary" onClick={onUpload} className="size-9" />}
+            {onReveal && <IconButton icon={FolderOpen} label={revealLabel()} size="sm" variant="tertiary" onClick={onReveal} className="size-9" />}
+          </div>
+        )}
         <div
           role="group"
           aria-label="View"

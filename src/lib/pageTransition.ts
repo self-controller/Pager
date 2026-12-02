@@ -15,10 +15,11 @@ export interface TransitionMarkDeps {
 }
 
 /**
- * The mark that tells a page slide from a tab's crossfade. Both are react-router view transitions
- * of the root, and the router has no way to name one, so the kind is written on <html> just before
- * the navigation (globals.css, "Opening a book") and taken off when that navigation's transition
- * ends. A mark left behind would make the next tab switch slide, so it also comes off when:
+ * The mark that tells a page slide from a cut. Both are react-router view transitions of the root
+ * (the router gives a Back one whenever the way in had one), and the router has no way to name one,
+ * so the kind is written on <html> just before the navigation (globals.css, "View transitions":
+ * only a marked transition moves) and taken off when that navigation's transition ends. A mark left
+ * behind would make the next unmarked transition slide, so it also comes off when:
  *  - the location changes with no transition (no View Transitions API, or a Back the router has no
  *    transition for);
  *  - the transition that was running when it was set ends and the location has changed since;
@@ -116,12 +117,14 @@ export const pushLink = {
  * stops it.
  *
  * The router gives a Back a view transition whenever some earlier navigation from the page it lands
- * on had one, and it goes by the path alone. So after one tab switch away from the Assistant, every
- * Back that lands on /assistant crossfaded, a briefing back to its list included. That is wanted
+ * on had one, and it goes by the path alone. So once a book had been opened from a list with a
+ * slide, every Back that landed on that list was given a transition. That is wanted
  * for the reader's Back arrow, which marks its slide first (`markTransition`). It is wrong for a
  * Back from outside the page. The phone's swipe has already slid the old page away over a picture of
  * the one before it; the router then kept the old page on screen for a few frames while it set its
- * transition up, and faded it into the new one: the old page flashed back after the swipe.
+ * transition up (and, when tab switches still crossfaded, faded it into the new one): the old page
+ * flashed back after the swipe. An unmarked transition is a cut in the stylesheet now, but the
+ * frames the router holds the old page for are not.
  *
  * So while an unmarked Back is being handled the page offers no View Transitions API. The router
  * then applies the location in a plain React transition, which React renders inside the popstate

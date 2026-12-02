@@ -10,14 +10,12 @@ use pager_server::remote::client::{self, CallError, Phone};
 use pager_server::remote::identity;
 use pager_server::remote::node::{loopback_addr, relay_of, IrohOptions, Relay};
 use pager_server::remote::protocol::{self, close, reset, RequestHead};
-use pager_server::server::RemoteListener;
+use pager_server::server::RemoteAccess;
 use iroh::tls::CaTlsConfig;
 use iroh_relay::server::{Access, AccessControl, ClientRequest};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
-
-const ORIGIN: &str = "https://fedora.tail1234.ts.net";
 
 /// A Pager with remote access on and its iroh endpoint bound on loopback, and a phone.
 struct Rig {
@@ -26,8 +24,8 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
-    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None, None);
-    let on = t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true, "origin": ORIGIN } }))).await;
+    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None);
+    let on = t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true } }))).await;
     assert_eq!(on.status, 200, "{}", on.text);
     t.app.iroh.start(t.app.clone(), t.remote.clone(), IrohOptions::loopback()).await.unwrap();
     let phone = Phone::bind(IrohOptions::loopback()).await.unwrap();
@@ -69,18 +67,6 @@ impl Rig {
         self.t.app.iroh.stop().await;
         self.phone.close().await;
     }
-}
-
-/// Pair over the TCP listener (the Tailscale path), as tests/remote.rs does.
-async fn pair_http(t: &TestApp, name: &str) -> String {
-    let w = t.json("POST", "/api/devices/pairing", None).await;
-    assert_eq!(w.status, 201, "{}", w.text);
-    let req = t.remote_call(Call::new("POST", "/api/pair").json(json!({ "code": w.body["code"], "name": name }))).await;
-    assert_eq!(req.status, 201, "{}", req.text);
-    assert_eq!(t.json("POST", "/api/devices/pairing/approve", Some(json!({ "requestId": req.body["requestId"] }))).await.status, 201);
-    let done = t.remote_call(Call::new("POST", "/api/pair/poll").json(req.body.clone())).await;
-    assert_eq!(done.status, 200, "{}", done.text);
-    done.body["token"].as_str().unwrap().to_string()
 }
 
 /// The application close code the computer closed this connection with, within five seconds.
@@ -148,21 +134,15 @@ async fn a_paired_phone_reads_and_its_token_is_bound_to_its_endpoint() {
     assert_eq!(listed[0]["endpointId"], r.phone.id());
     assert!(listed[0]["lastIp"].as_str().unwrap().starts_with("127.0.0.1:"), "{}", listed[0]);
 
-    // The token is useless from another phone, and over the Tailscale path.
+    // The token is useless from another phone.
     let other = Phone::bind(IrohOptions::loopback()).await.unwrap();
     r.t.json("POST", "/api/devices/pairing", None).await;
     let other_conn = other.connect(r.addr()).await.unwrap();
     assert_eq!(client::call(&other_conn, "GET", "/api/documents", &[("authorization", &auth)], b"").await.unwrap().status, 401);
-    assert_eq!(r.t.remote_call(Call::get("/api/documents").token(&token)).await.status, 401);
     r.t.json("DELETE", "/api/devices/pairing", None).await;
     // A cookie means nothing over iroh.
     let cookie = format!("pager_device={token}");
     assert_eq!(client::call(&conn, "GET", "/api/documents", &[("cookie", &cookie)], b"").await.unwrap().status, 401);
-    // Nor is a token paired over Tailscale any good over iroh.
-    let tcp_token = pair_http(&r.t, "Old phone").await;
-    assert_eq!(r.t.remote_call(Call::get("/api/documents").token(&tcp_token)).await.status, 200);
-    assert_eq!(client::call(&conn, "GET", "/api/documents", &[("authorization", &bearer(&tcp_token))], b"").await.unwrap().status, 401);
-    assert_eq!(r.t.get("/api/devices").await.body[0]["endpointId"], Value::Null);
 
     // The same phone pairing again replaces its earlier credential.
     let w2 = r.t.json("POST", "/api/devices/pairing", None).await.body;
@@ -171,7 +151,7 @@ async fn a_paired_phone_reads_and_its_token_is_bound_to_its_endpoint() {
     assert_eq!(client::call(&conn, "GET", "/api/documents", &[("authorization", &auth)], b"").await.unwrap().status, 401);
     assert_eq!(client::call(&conn, "GET", "/api/documents", &[("authorization", &bearer(&token2))], b"").await.unwrap().status, 200);
     let by_name: Vec<(Value, Value)> = r.t.get("/api/devices").await.body.as_array().unwrap().iter().map(|d| (d["name"].clone(), d["status"].clone())).collect();
-    assert_eq!(by_name, vec![(json!("iPhone again"), json!("active")), (json!("Old phone"), json!("active")), (json!("iPhone"), json!("revoked"))]);
+    assert_eq!(by_name, vec![(json!("iPhone again"), json!("active")), (json!("iPhone"), json!("revoked"))]);
     other.close().await;
     r.stop().await;
 }
@@ -248,7 +228,7 @@ async fn bodies_stream_both_ways() {
     let (token, _) = r.pair(&conn, &w, "iPhone").await;
     let auth = bearer(&token);
 
-    // A large response, identical to the desktop's (an iroh token is no good over Tailscale, by design).
+    // A large response, identical to the desktop's.
     let doc = r.t.get("/api/documents").await.body[0].clone();
     let id = doc["id"].as_str().unwrap();
     let detail = r.t.get(&format!("/api/documents/{id}")).await.body;
@@ -275,7 +255,7 @@ async fn bodies_stream_both_ways() {
     assert!(posted.status < 300, "{} {}", posted.status, posted.text());
     assert_eq!(r.t.db_count("SELECT COUNT(*) FROM events WHERE type = 'nav.toc_used'"), 100);
 
-    // Errors are redacted and JSON, as over Tailscale.
+    // Errors are redacted and JSON.
     let missing = client::call(&conn, "GET", "/api/documents/nope", &[("authorization", &auth)], b"").await.unwrap();
     assert_eq!(missing.status, 404);
     assert_eq!(missing.json()["error"]["code"], "not_found");
@@ -316,45 +296,31 @@ async fn bad_heads_reset_the_stream_and_the_connection_goes_on() {
     r.stop().await;
 }
 
-/// A port nothing listens on right now.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
-async fn accepts(port: u16) -> bool {
-    tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok()
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn iroh_works_without_an_origin() {
-    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None, None);
+async fn remote_access_follows_the_setting() {
+    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None);
     t.write("a.md", "# A\n\nText.");
     assert_eq!(t.get("/api/tree").await.status, 200);
-    // No window while remote access is off, nor while it is on with neither path running.
+    // No window while remote access is off, nor while it is on and iroh isn't running.
     let off = t.json("POST", "/api/devices/pairing", None).await;
     assert_eq!((off.status, off.body["error"]["message"].as_str()), (400, Some("Turn on remote access before pairing a phone.")));
     assert_eq!(t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true } }))).await.status, 200);
-    let neither = t.json("POST", "/api/devices/pairing", None).await;
-    assert_eq!(neither.status, 400);
-    assert!(neither.body["error"]["message"].as_str().unwrap().starts_with("Remote access is on, but iroh didn't start"), "{}", neither.text);
+    let not_yet = t.json("POST", "/api/devices/pairing", None).await;
+    assert_eq!((not_yet.status, not_yet.body["error"]["message"].as_str()), (400, Some("Remote access is on, but iroh didn't start (see the server's log).")));
 
-    // On without an address: iroh runs, the TCP listener doesn't.
-    let port = free_port();
-    let remote = RemoteListener::new(t.app.clone(), port).with_iroh_options(IrohOptions::loopback());
+    // On: iroh runs, with this computer's own key.
+    let remote = RemoteAccess::new(t.app.clone()).with_iroh_options(IrohOptions::loopback());
     remote.sync().await;
     assert!(t.app.iroh.is_on());
-    assert!(!remote.tcp_is_on().await);
-    assert!(!accepts(port).await);
     assert_eq!(t.app.iroh.info().unwrap().endpoint_id, identity::load_or_create(&t.data_dir).unwrap().public().to_string());
 
-    // The window carries the app's link alone, and a phone pairs from it and reads.
+    // The window carries the app's link, and a phone pairs from it and reads.
     let w = t.json("POST", "/api/devices/pairing", None).await;
     assert_eq!(w.status, 201, "{}", w.text);
     assert!(w.body["appUrl"].as_str().unwrap().starts_with("pager://pair?v=1&t="), "{}", w.text);
     assert!(w.body.get("url").is_none(), "{}", w.text);
     let state = t.get("/api/devices/pairing").await.body;
     assert_eq!(state["appUrl"], w.body["appUrl"]);
-    assert!(state.get("url").is_none(), "{state}");
     let r = Rig { t, phone: Phone::bind(IrohOptions::loopback()).await.unwrap() };
     let conn = r.connect().await;
     let (token, _) = r.pair(&conn, &w.body, "iPhone").await;
@@ -363,25 +329,11 @@ async fn iroh_works_without_an_origin() {
     assert_eq!(docs.status, 200, "{}", docs.text());
     assert_eq!(docs.json()[0]["title"], "A");
 
-    // A Tailscale address starts the TCP listener beside iroh, and the window gets both links.
-    assert_eq!(r.t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "origin": ORIGIN } }))).await.status, 200);
+    // Syncing again with nothing changed leaves the phone reading.
     remote.sync().await;
-    assert!(remote.tcp_is_on().await);
-    assert!(accepts(port).await);
-    let both = r.t.json("POST", "/api/devices/pairing", None).await.body;
-    assert_eq!(both["url"], format!("{ORIGIN}/pair#code={}", both["code"].as_str().unwrap()));
-    assert!(both["appUrl"].is_string());
-    r.t.json("DELETE", "/api/devices/pairing", None).await;
-
-    // Clearing it stops that listener alone: the phone over iroh goes on reading.
-    assert_eq!(r.t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "origin": null } }))).await.status, 200);
-    remote.sync().await;
-    assert!(!remote.tcp_is_on().await);
-    assert!(!accepts(port).await);
-    assert!(r.t.app.iroh.is_on());
     assert_eq!(client::call(&conn, "GET", "/api/documents", &[("authorization", &auth)], b"").await.unwrap().status, 200);
 
-    // Off stops iroh too.
+    // Off stops iroh.
     assert_eq!(r.t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": false } }))).await.status, 200);
     remote.sync().await;
     assert!(!r.t.app.iroh.is_on());
@@ -391,7 +343,7 @@ async fn iroh_works_without_an_origin() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_relay_setting_is_checked_and_stored() {
-    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None, None);
+    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None);
     for bad in ["relay.example.com", "ftp://relay.example.com", "https://relay.example.com/?x=1", ""] {
         assert_eq!((bad, t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "relay": bad } }))).await.status), (bad, 400));
     }
@@ -438,12 +390,12 @@ async fn your_own_relay_carries_only_phones_with_its_token() {
     let token = "first-relay-token-0123";
     let (map, url, _relay) = iroh::test_utils::run_relay_server_with_access(true, Arc::new(SharedToken(token.into()))).await.unwrap();
     let relay = (*map.get(&url).unwrap()).clone();
-    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None, None);
+    let t = make_app_with(Clock::fake("2026-10-26T12:00:00Z"), None);
     t.write("a.md", "# A\n\nText.");
     assert_eq!(t.get("/api/tree").await.status, 200);
     let on = t.json("PATCH", "/api/settings/app", Some(json!({ "remote": { "enabled": true, "relay": url.to_string(), "relayToken": token } }))).await;
     assert_eq!(on.status, 200, "{}", on.text);
-    let remote = RemoteListener::new(t.app.clone(), free_port()).with_iroh_options(through(Relay::Custom(relay.clone())));
+    let remote = RemoteAccess::new(t.app.clone()).with_iroh_options(through(Relay::Custom(relay.clone())));
     remote.sync().await;
     assert_eq!(t.app.iroh.relay_token().as_deref(), Some(token));
 

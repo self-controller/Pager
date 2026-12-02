@@ -25,7 +25,8 @@ pub struct DeviceRow {
     pub last_seen_at: String,
     pub last_ip: Option<String>,
     pub revoked_at: Option<String>,
-    /// The iroh endpoint the phone paired from; None for a device paired over Tailscale.
+    /// The iroh endpoint the phone paired from. None only on rows from before phones paired over iroh
+    /// alone, all revoked by migration v9.
     pub endpoint_id: Option<String>,
 }
 
@@ -66,20 +67,18 @@ impl Core {
     }
 
     /// A new device and its token. The token is returned once and never stored. A phone pairing
-    /// again over iroh (`endpoint_id`) replaces its earlier credential: the old row is revoked.
-    pub fn device_create(&mut self, raw_name: &str, ip: Option<&str>, endpoint_id: Option<&str>) -> Result<(DeviceView, String)> {
+    /// again from the same endpoint replaces its earlier credential: the old row is revoked.
+    pub fn device_create(&mut self, raw_name: &str, ip: Option<&str>, endpoint_id: &str) -> Result<(DeviceView, String)> {
         let name = device_name(Some(&Value::String(raw_name.to_string())))?;
         let token = new_secret();
         let id = self.new_id();
         let now = self.now();
         let hash = sha256_hex(token.as_bytes());
         self.tx(|c| {
-            if let Some(e) = endpoint_id {
-                let old: Vec<(String, String)> = c.all("SELECT id, name FROM devices WHERE endpoint_id = ?1 AND revoked_at IS NULL", params![e], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-                for (old_id, old_name) in old {
-                    c.exec("UPDATE devices SET revoked_at = ?1 WHERE id = ?2", params![now, old_id])?;
-                    c.emit("device.revoked", Emit::subject(&old_id), json!({ "name": old_name, "replaced": true }))?;
-                }
+            let old: Vec<(String, String)> = c.all("SELECT id, name FROM devices WHERE endpoint_id = ?1 AND revoked_at IS NULL", params![endpoint_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for (old_id, old_name) in old {
+                c.exec("UPDATE devices SET revoked_at = ?1 WHERE id = ?2", params![now, old_id])?;
+                c.emit("device.revoked", Emit::subject(&old_id), json!({ "name": old_name, "replaced": true }))?;
             }
             c.exec("INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, last_ip, endpoint_id) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6)", params![id, name, hash, now, ip, endpoint_id])?;
             c.emit("device.paired", Emit::subject(&id), json!({ "name": name }))?;
@@ -101,14 +100,13 @@ impl Core {
 
     /// The active device holding `token` (recording that it was seen), or None: unknown, revoked,
     /// expired, or presented from the wrong place. `peer` is the iroh endpoint the request came
-    /// from: a token is good only from the endpoint it was paired from, and a token paired over
-    /// Tailscale (no endpoint) only over Tailscale.
-    pub fn device_authenticate(&mut self, token: &str, ip: Option<&str>, peer: Option<&str>) -> Result<Option<DeviceView>> {
+    /// from: a token is good only from the endpoint it was paired from.
+    pub fn device_authenticate(&mut self, token: &str, ip: Option<&str>, peer: &str) -> Result<Option<DeviceView>> {
         let Some(mut r) = self.device_verify(token)? else { return Ok(None) };
         if self.device_status(&r) != "active" {
             return Ok(None);
         }
-        if r.endpoint_id.as_deref() != peer {
+        if r.endpoint_id.as_deref() != Some(peer) {
             return Ok(None);
         }
         self.device_touch(&mut r, ip)?;
@@ -191,15 +189,14 @@ impl Core {
 
     // ---- Pairing, orchestrated here because approval creates a device ----
 
-    /// `origin` is the Tailscale address, when one is set, and `ticket` this computer's iroh ticket, when
-    /// iroh is on: each gives the window one of its links. `relay_token` goes in the iroh link.
-    pub fn pairing_open(&mut self, origin: Option<&str>, ticket: Option<String>, relay_token: Option<&str>) -> Result<crate::model::PairingWindow> {
-        self.pairing.open(origin, ticket, relay_token)
+    /// `ticket` is this computer's iroh ticket, which makes the window's link; `relay_token` goes in it.
+    pub fn pairing_open(&mut self, ticket: String, relay_token: Option<&str>) -> Result<crate::model::PairingWindow> {
+        self.pairing.open(ticket, relay_token)
     }
 
     pub fn pairing_approve(&mut self, request_id: Option<&Value>) -> Result<DeviceView> {
         let (name, ip, endpoint_id) = self.pairing.pending_request(request_id)?;
-        let (device, token) = self.device_create(&name, ip.as_deref(), endpoint_id.as_deref())?;
+        let (device, token) = self.device_create(&name, ip.as_deref(), &endpoint_id)?;
         self.pairing.approved(request_id, token, &device.id, &device.name);
         Ok(device)
     }

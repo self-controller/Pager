@@ -1,4 +1,4 @@
-//! The reads folder: browse it, and make, rename, move, trash and import files and folders in it.
+//! The reads folder: browse it, make, rename, move, trash and import files and folders in it, and show them in the file manager.
 
 use crate::app::App;
 use crate::errors::{invalid, AppError};
@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub fn mount(api: Api) -> Api {
-    api.add("GET", "/tree", get(tree)).add("POST", "/files", post(create_file)).add("POST", "/folders", post(create_folder)).add("POST", "/files/move", post(move_entry)).add("DELETE", "/files", delete(remove_entry)).add("POST", "/files/import", post(import_path))
+    api.add("GET", "/tree", get(tree)).add("POST", "/files", post(create_file)).add("POST", "/folders", post(create_folder)).add("POST", "/files/move", post(move_entry)).add("DELETE", "/files", delete(remove_entry)).add("POST", "/files/import", post(import_path)).add("POST", "/files/reveal", post(reveal))
 }
 
 async fn tree(State(app): State<Arc<App>>, device: Option<Extension<DeviceCtx>>) -> Result<Response> {
@@ -68,4 +68,15 @@ async fn import_path(State(app): State<Arc<App>>, body: Bytes) -> Result<Respons
     let app2 = app.clone();
     let job = tokio::task::spawn_blocking(move || app2.import_path(Some(&dir_of(&b)), b.get("path"))).await.map_err(|e| AppError::internal(e.to_string()))??;
     Ok(created(job))
+}
+
+/// Open the file manager on this computer at a file (selected) or folder. Not offered to phones.
+async fn reveal(State(app): State<Arc<App>>, body: Bytes) -> Result<Response> {
+    let b = json_object(&body)?;
+    let target = b.get("path").cloned().unwrap_or_else(|| Value::String(String::new()));
+    let abs = app.run_ensured(move |c| c.reveal_target(Some(&target))).await?;
+    if app.reveal {
+        crate::util::reveal::reveal(&abs).map_err(|e| AppError::internal(format!("Couldn't open the file manager: {e}")))?;
+    }
+    Ok(no_content())
 }

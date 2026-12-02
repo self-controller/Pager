@@ -35,8 +35,8 @@ struct PairRequest {
     poll_secret_hash: String,
     name: String,
     ip: Option<String>,
-    /// The phone's iroh endpoint, when it asked over iroh.
-    endpoint_id: Option<String>,
+    /// The phone's iroh endpoint.
+    endpoint_id: String,
     at: String,
     status: Status,
     /// Held in memory between approval and the phone's next poll, then dropped.
@@ -57,7 +57,6 @@ enum Closed {
 struct Window {
     code: String,
     code_hash: String,
-    url: Option<String>,
     app_url: Option<String>,
     expires_at: i64,
     attempts: u32,
@@ -95,36 +94,33 @@ impl Pairing {
 
     // ---- The desktop (local listener) ----
 
-    /// Open a window and show its code. `origin` is app.remote.origin when one is set, which makes the
-    /// Home Screen app's link; `ticket` is this computer's iroh ticket when iroh is on, which makes the
-    /// phone app's `pager://pair` link. `relay_token` is your own relay's token, which that link
-    /// carries as `rt` so the phone can use the relay too.
-    pub fn open(&mut self, origin: Option<&str>, ticket: Option<String>, relay_token: Option<&str>) -> Result<PairingWindow> {
+    /// Open a window and show its code. `ticket` is this computer's iroh ticket, which makes the phone
+    /// app's `pager://pair` link. `relay_token` is your own relay's token, which that link carries as
+    /// `rt` so the phone can use the relay too.
+    pub fn open(&mut self, ticket: String, relay_token: Option<&str>) -> Result<PairingWindow> {
         if self.is_open() {
             return Err(AppError::new(409, "conflict", "A pairing code is already showing. Use it, or cancel it first."));
         }
         let raw: String = (0..8).map(|_| ALPHABET[random_below(ALPHABET.len() as u32) as usize] as char).collect();
         let code = format!("{}-{}", &raw[..4], &raw[4..]);
         let expires_at = self.now() + PAIRING_MS;
-        // The fragment never reaches a server, so the code stays out of any proxy's logs.
-        let url = origin.map(|o| format!("{o}/pair#code={code}"));
         let rt = relay_token.map(|t| format!("&rt={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>())).unwrap_or_default();
-        let app_url = ticket.map(|t| format!("pager://pair?v=1&t={t}&code={code}{rt}"));
-        self.window = Some(Window { code: code.clone(), code_hash: sha256_hex(raw.as_bytes()), url: url.clone(), app_url: app_url.clone(), expires_at, attempts: 0, closed: None, request: None });
-        Ok(PairingWindow { code, url, app_url, expires_at: iso_ms(expires_at) })
+        let app_url = Some(format!("pager://pair?v=1&t={ticket}&code={code}{rt}"));
+        self.window = Some(Window { code: code.clone(), code_hash: sha256_hex(raw.as_bytes()), app_url: app_url.clone(), expires_at, attempts: 0, closed: None, request: None });
+        Ok(PairingWindow { code, app_url, expires_at: iso_ms(expires_at) })
     }
 
     pub fn state(&mut self) -> PairingState {
-        let Some(w) = self.current().cloned() else { return PairingState { open: false, code: None, url: None, app_url: None, expires_at: None, attempts: 0, pending: None } };
+        let Some(w) = self.current().cloned() else { return PairingState { open: false, code: None, app_url: None, expires_at: None, attempts: 0, pending: None } };
         if w.closed.is_some() {
-            return PairingState { open: false, code: None, url: None, app_url: None, expires_at: None, attempts: w.attempts, pending: None };
+            return PairingState { open: false, code: None, app_url: None, expires_at: None, attempts: w.attempts, pending: None };
         }
-        let pending = w.request.as_ref().filter(|r| r.status == Status::Pending).map(|r| PendingPair { request_id: r.request_id.clone(), name: r.name.clone(), ip: r.ip.clone(), at: r.at.clone(), endpoint_id: r.endpoint_id.clone() });
-        PairingState { open: true, code: Some(w.code), url: w.url, app_url: w.app_url, expires_at: Some(iso_ms(w.expires_at)), attempts: w.attempts, pending }
+        let pending = w.request.as_ref().filter(|r| r.status == Status::Pending).map(|r| PendingPair { request_id: r.request_id.clone(), name: r.name.clone(), ip: r.ip.clone(), at: r.at.clone(), endpoint_id: Some(r.endpoint_id.clone()) });
+        PairingState { open: true, code: Some(w.code), app_url: w.app_url, expires_at: Some(iso_ms(w.expires_at)), attempts: w.attempts, pending }
     }
 
     /// The waiting request's name, ip and endpoint, if `request_id` names it.
-    pub fn pending_request(&mut self, request_id: Option<&Value>) -> Result<(String, Option<String>, Option<String>)> {
+    pub fn pending_request(&mut self, request_id: Option<&Value>) -> Result<(String, Option<String>, String)> {
         let wanted = request_id.and_then(Value::as_str).map(str::to_string);
         let w = self.current();
         let r = w.and_then(|w| if w.closed.is_none() { w.request.as_ref() } else { None });
@@ -165,10 +161,10 @@ impl Pairing {
         }
     }
 
-    // ---- The phone (remote listener, unauthenticated) ----
+    // ---- The phone (over iroh, unauthenticated) ----
 
-    /// `endpoint_id` is the phone's iroh endpoint when it asks over iroh; it is written to the device on approval.
-    pub fn request(&mut self, body: &Value, ip: Option<&str>, endpoint_id: Option<&str>) -> Result<PairRequestResult> {
+    /// `endpoint_id` is the phone's iroh endpoint; it is written to the device on approval.
+    pub fn request(&mut self, body: &Value, ip: Option<&str>, endpoint_id: &str) -> Result<PairRequestResult> {
         let now = self.now();
         let Some(w) = self.current() else {
             return Err(AppError::new(404, "not_found", "Nothing is waiting to pair. On your computer, open Settings, then Phone, then Pair a phone."));
@@ -192,7 +188,7 @@ impl Pairing {
         }
         let poll_secret = new_secret();
         let request_id = new_id(now);
-        w.request = Some(PairRequest { request_id: request_id.clone(), poll_secret_hash: sha256_hex(poll_secret.as_bytes()), name, ip: ip.map(str::to_string), endpoint_id: endpoint_id.map(str::to_string), at: iso_ms(now), status: Status::Pending, token: None, device: None, collect_by: None });
+        w.request = Some(PairRequest { request_id: request_id.clone(), poll_secret_hash: sha256_hex(poll_secret.as_bytes()), name, ip: ip.map(str::to_string), endpoint_id: endpoint_id.to_string(), at: iso_ms(now), status: Status::Pending, token: None, device: None, collect_by: None });
         Ok(PairRequestResult { request_id, poll_secret })
     }
 

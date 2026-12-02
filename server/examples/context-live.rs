@@ -15,7 +15,7 @@
 //! to refresh the test fixtures.
 //!
 //! Without the API (no key, no cost), for drafts written by Claude Code agents standing in for the
-//! model (see prompts/book-context.md, "Testing with Claude Code agents"):
+//! model (see pager-notes/prompts/book-context.md, "Testing with Claude Code agents"):
 //! --prompt-dir DIR writes what the model would get: system.md, user.md (with the seed lookups),
 //!   schema.json (submit_briefing's input) and tools.md.
 //! --draft FILE runs a draft (submit_briefing's input, as JSON) through the real verifier, with

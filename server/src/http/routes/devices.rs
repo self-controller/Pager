@@ -38,10 +38,10 @@ async fn open_pairing(State(app): State<Arc<App>>) -> Result<Response> {
             if !remote.enabled {
                 return Err(invalid("Turn on remote access before pairing a phone."));
             }
-            if remote.origin.is_none() && ticket.is_none() {
-                return Err(invalid("Remote access is on, but iroh didn't start (see the server's log), and no Tailscale address is set."));
-            }
-            c.pairing_open(remote.origin.as_deref(), ticket, relay_token.as_deref())
+            let Some(ticket) = ticket else {
+                return Err(invalid("Remote access is on, but iroh didn't start (see the server's log)."));
+            };
+            c.pairing_open(ticket, relay_token.as_deref())
         })
         .await?;
     Ok(created(w))

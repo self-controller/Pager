@@ -1,4 +1,4 @@
-//! The Phase 0 gate (prompts/iroh-migration.md): is iroh, in this process, fast enough to carry
+//! The Phase 0 gate (pager-notes/prompts/iroh-migration.md): is iroh, in this process, fast enough to carry
 //! books? Both ends run here on loopback with relays off, so this measures iroh and QUIC, not the
 //! network. CPU is this process's, so both ends together.
 //!
@@ -140,7 +140,7 @@ async fn main() {
         println!("  {}  {what}", if ok { "pass" } else { "FAIL" });
     }
     let pass = checks.iter().all(|(_, ok)| *ok);
-    println!("{}", if pass { "\nPASS: Phase 0's gate is met." } else { "\nFAIL: see prompts/iroh-migration.md." });
+    println!("{}", if pass { "\nPASS: Phase 0's gate is met." } else { "\nFAIL: see pager-notes/prompts/iroh-migration.md." });
     client.close().await;
     server.close().await;
     std::process::exit(if pass { 0 } else { 1 });

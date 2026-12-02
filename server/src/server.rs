@@ -1,6 +1,6 @@
 //! Start the reading service: the local listener on 127.0.0.1 (and ::1), the folder scan, the
-//! watcher, the mirror flusher, idle shutdown, and remote access that follows the setting (the iroh
-//! endpoint, and the TCP listener while a Tailscale address is set).
+//! watcher, the mirror flusher, idle shutdown, and remote access (the iroh endpoint) that follows
+//! the setting.
 
 use crate::app::{App, AppOptions};
 use crate::config::VERSION;
@@ -26,7 +26,7 @@ pub struct StartOptions {
 pub struct Running {
     pub app: Arc<App>,
     local: Vec<Serving>,
-    remote: Arc<RemoteListener>,
+    remote: Arc<RemoteAccess>,
     watcher: Option<Watcher>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     info: std::path::PathBuf,
@@ -90,62 +90,34 @@ async fn serve_on(addr: SocketAddr, router: axum::Router) -> std::io::Result<Ser
     Ok((tx, handle))
 }
 
-/// Stop a listener after its streams were told to end: they end themselves cleanly, and anything
-/// still open after a second is cut.
-async fn shut((tx, handle): Serving) {
-    let _ = tx.send(());
-    if tokio::time::timeout(Duration::from_secs(1), handle).await.is_err() {
-        // The task keeps draining connections in the background; the port is released as they close.
-    }
-}
-
-/// Remote access: the iroh endpoint whenever it is on, and the TCP listener on 127.0.0.1 only
-/// (tailscale serve forwards to it, never another address) while a Tailscale address is set.
-/// Stopping ends open streams first. Changes run one at a time, so a quick off-on-off can't race; a
-/// failure of either part (the port is taken, iroh can't bind) is logged and leaves 3006 and the
-/// other part running.
-pub struct RemoteListener {
+/// Remote access: the iroh endpoint, while `app.remote.enabled` is on. Stopping ends open streams
+/// first. Changes run one at a time, so a quick off-on-off can't race; a failure to start (iroh can't
+/// bind) is logged and leaves 3006 running.
+pub struct RemoteAccess {
     app: Arc<App>,
-    port: u16,
-    state: Mutex<Option<Serving>>,
     /// The relay address and token iroh was started with: a change to either restarts it.
     relay: Mutex<Option<(Option<String>, Option<String>)>>,
     /// The tests' iroh options (loopback, or their own relay) in place of the setting's address.
     iroh_options: Option<IrohOptions>,
 }
 
-impl RemoteListener {
-    pub fn new(app: Arc<App>, port: u16) -> RemoteListener {
-        RemoteListener { app, port, state: Mutex::new(None), relay: Mutex::new(None), iroh_options: None }
+impl RemoteAccess {
+    pub fn new(app: Arc<App>) -> RemoteAccess {
+        RemoteAccess { app, relay: Mutex::new(None), iroh_options: None }
     }
 
     /// Bind iroh with these options (the secret key still comes from the data folder, and a custom
     /// relay's token from `remote.relayToken`).
-    pub fn with_iroh_options(mut self, o: IrohOptions) -> RemoteListener {
+    pub fn with_iroh_options(mut self, o: IrohOptions) -> RemoteAccess {
         self.iroh_options = Some(o);
         self
     }
 
-    /// Make both parts match `app.remote`: off stops everything; on runs iroh, and the TCP listener
-    /// only while `origin` is set.
+    /// Make iroh match `app.remote`: off stops it; on runs it, restarting it when the relay changed.
     pub async fn sync(&self) {
         let settings = self.app.lock().app_settings().remote;
         if !settings.enabled {
             return self.stop().await;
-        }
-        let mut st = self.state.lock().await;
-        if settings.origin.is_none() {
-            Self::stop_tcp(&self.app, &mut st).await;
-        } else if st.is_none() {
-            let router = remote_app(&self.app);
-            match serve_on(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.port), router).await {
-                Ok(s) => {
-                    *st = Some(s);
-                    println!("Remote access over Tailscale is on at http://127.0.0.1:{} (point tailscale serve at it).", self.port);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => eprintln!("Remote access over Tailscale couldn't start: port {} is in use (PAGER_REMOTE_PORT picks another).", self.port),
-                Err(e) => eprintln!("Remote access over Tailscale: {e}"),
-            }
         }
         let mut relay = self.relay.lock().await;
         let wanted = (settings.relay.clone(), settings.relay_token.clone());
@@ -190,33 +162,15 @@ impl RemoteListener {
         Ok(info)
     }
 
-    /// Stop the TCP listener alone (the Tailscale address was cleared). Device streams on both paths
-    /// end, as on any stop; a phone over iroh reopens its stream from the last event.
-    async fn stop_tcp(app: &App, st: &mut Option<Serving>) {
-        let Some(tcp) = st.take() else { return };
-        app.notify(Notice::RemoteClosing);
-        shut(tcp).await;
-        println!("Remote access over Tailscale is off.");
-    }
-
     pub async fn stop(&self) {
-        let mut st = self.state.lock().await;
-        let tcp = st.take();
-        if tcp.is_none() && !self.app.iroh.is_on() {
+        let mut relay = self.relay.lock().await;
+        if !self.app.iroh.is_on() {
             return;
         }
         self.app.notify(Notice::RemoteClosing);
-        if let Some(tcp) = tcp {
-            shut(tcp).await;
-        }
         self.app.iroh.stop().await;
-        *self.relay.lock().await = None;
+        *relay = None;
         println!("Remote access is off.");
-    }
-
-    /// Whether the TCP listener (the Tailscale path) is running.
-    pub async fn tcp_is_on(&self) -> bool {
-        self.state.lock().await.is_some()
     }
 }
 
@@ -265,7 +219,7 @@ pub async fn start(o: StartOptions) -> Result<Running> {
     }
 
     // Remote access is off until the setting turns it on, and follows the setting without a restart.
-    let remote = Arc::new(RemoteListener::new(app.clone(), app.remote_port));
+    let remote = Arc::new(RemoteAccess::new(app.clone()));
     remote.sync().await;
     let r = remote.clone();
     let mut notices = app.notices.subscribe();

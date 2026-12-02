@@ -5,6 +5,11 @@ binary) inside its bundle, starts it when the app opens, and stops it when the a
 is a WKWebView on `http://localhost:<port>`, the service's own origin, so the page works exactly as
 it does in a browser.
 
+The window has no title bar: the page runs to its top edge and the traffic lights float over it.
+The app tells the page so (`data-shell="mac"` on `<html>`, set by a script in `WebView.swift`), and the
+page keeps its top-left controls clear of them (`--titlebar-lead` in `src/styles/tokens.css`). The top
+28px strip still drags the window.
+
 ## Build
 
 ```sh
@@ -27,7 +32,7 @@ reads them back. A debug build never shares anything with the release build:
 |---|---|---|
 | App | `Pager.app` | `Pager Debug.app` |
 | Bundle ID | `dev.pager.mac` | `dev.pager.mac.debug` |
-| Port (remote port is the next one) | 3006 | 3016 |
+| Port | 3006 | 3016 |
 | Data (database, keys) | `~/Library/Application Support/Pager` | `~/Library/Application Support/Pager Debug` |
 | Library, until you choose another | `~/Documents/Pager` | `~/Documents/Pager Debug` |
 | Service log | `~/Library/Logs/Pager/server.log` | `~/Library/Logs/Pager Debug/server.log` |
@@ -57,14 +62,14 @@ port. Two services never open the same database.
 |---|---|
 | `Sources/PagerMac/PagerMacApp.swift` | The app, its menus, opening files, the window's starting and error states |
 | `Sources/PagerMac/ServerController.swift` | Finding or starting the service, stopping it on quit, adding books (`/api/files/import`) |
-| `Sources/PagerMac/WebView.swift` | The web view: own origin only, file chooser for `<input type=file>`, alerts |
+| `Sources/PagerMac/WebView.swift` | The web view: tells the page it is in the Mac app, own origin only, file chooser for `<input type=file>`, alerts |
 | `Sources/PagerMac/Flavor.swift` | Port, data folder and library folder per flavor |
 | `Info.plist.in`, `build.sh` | The bundle |
 
 ## Not done yet
 
-- The page doesn't know it's in the Mac app (`isNativeApp()` is only true for the iPhone app's
-  `pager-app:` scheme). A Mac bridge on the same `window.webkit.messageHandlers.pager` could add a
+- Beyond `data-shell="mac"`, the page doesn't treat the Mac app differently (`isNativeApp()` is only
+  true for the iPhone app's `pager-app:` scheme). A Mac bridge on the same `window.webkit.messageHandlers.pager` could add a
   native text menu (Highlight, Note) and match the window's colour to the page's theme.
 - No Developer ID signing, notarization or auto-update.
 - When the iPhone and Mac apps start sharing more Swift code, move it into a shared package

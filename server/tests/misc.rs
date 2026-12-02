@@ -76,7 +76,7 @@ async fn local_only_access() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_ui_contract_basics() {
-    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None, None);
+    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None);
     let md = "---\ntitle: Notes on Things\nauthor: A. Writer\n---\n\n# Notes on Things\n\nThe first paragraph of my notes.\n\n## Part two\n\nMore text here.\n";
     t.write("Essays/notes.md", md);
     std::fs::create_dir(t.reads_dir.join("Empty")).unwrap();
@@ -117,7 +117,7 @@ async fn the_ui_contract_basics() {
     assert_eq!(t.get("/api/tree").await.body["root"]["folders"][1]["files"][0]["docId"], doc_id);
 
     // Progress (clamped), lastOpenedAt, history and sorting.
-    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None, None);
+    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), None);
     t.write("a.md", "# A\n\ntext a");
     t.get("/api/tree").await;
     let a = t.get("/api/documents").await.body[0]["id"].as_str().unwrap().to_string();
@@ -206,7 +206,7 @@ async fn serves_the_web_app_with_a_spa_fallback() {
     std::fs::create_dir(web.join("assets")).unwrap();
     std::fs::write(web.join("index.html"), "<!doctype html><title>Pager</title>").unwrap();
     std::fs::write(web.join("assets/app.js"), "console.log(1)").unwrap();
-    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), Some(web), None);
+    let t = make_app_with(Clock::fake("2026-10-24T12:00:00Z"), Some(web));
     let r = t.get("/read/abc").await;
     assert_eq!(r.status, 200);
     assert!(r.text.contains("<title>Pager</title>"));

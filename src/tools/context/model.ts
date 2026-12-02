@@ -1371,7 +1371,7 @@ export function generatedLabel(iso: string, locale?: string): string {
 
 export const LEVEL_LABELS = { general: "General", student: "Student", scholar: "Scholar" } as const;
 
-/** What a briefing usually costs (prompts/book-context.md, Decision 6 and Phase 3). */
+/** What a briefing usually costs (pager-notes/prompts/book-context.md, Decision 6 and Phase 3). */
 export const BOOK_COST = "$0.20–0.70";
 export const FOCUS_COST = "$0.10–0.30";
 
